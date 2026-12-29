@@ -30,3 +30,18 @@ def cancel_prompt(d,pid,index,api):
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=10):pass
             return key
     return False
+
+def release_if_idle(api):
+    """ComfyUI /free is global and asynchronous. Only request it on an empty queue."""
+    try:
+        q=api('queue',None,8188)
+        if q['queue_running'] != [] or q['queue_pending'] != []:
+            return 'ComfyUI 仍有任务，跳过全局卸载。'
+        req=urllib.request.Request('http://127.0.0.1:8188/free',
+            json.dumps({'unload_models':True,'free_memory':True}).encode(),
+            {'Content-Type':'application/json'})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=10):
+            pass
+        return '已请求 ComfyUI 卸载模型并释放缓存，保留 8188 服务。'
+    except Exception as exc:
+        return 'ComfyUI 资源释放未确认：'+str(exc)[:180]

@@ -6,7 +6,7 @@ import os,sys
 config=R.parent/'local.json'
 settings=json.loads(config.read_text(encoding='utf-8-sig')) if config.exists() else {}
 py=os.getenv('SPLIT_VIDEO_PYTHON') or settings.get('python') or sys.executable
-from job_control import request_stop,check_stop,Stopped,cancel_prompt
+from job_control import request_stop,check_stop,Stopped,cancel_prompt,release_if_idle
 from shot_timing import timing, render_seconds
 def save(d,name,data):
  (d/name).write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
@@ -75,9 +75,14 @@ def run(d,q,parts,api):
    shutil.move(out/x['subfolder']/x['filename'],d/f'{i}.mp4')
    subprocess.run([py,'-B',str(R/'join08.py'),str(i)],cwd=d,check=True)
   check_stop(d)
-  status(merge(d,parts))
- except Stopped:status("已停止 "+d.name+"，保留已完成片段。")
- except Exception as e:status('任务失败 '+str(e)[:400])
+  result=merge(d,parts)
+  if (d/"stop.request").exists():result+=" "+release_if_idle(api)
+  status(result)
+ except Stopped:status("已停止 "+d.name+"，保留已完成片段。"+release_if_idle(api))
+ except Exception as e:
+  message='任务失败 '+str(e)[:400]
+  if (d/'stop.request').exists():message+=' '+release_if_idle(api)
+  status(message)
 
 def merge(d,parts):
  from voice08 import prepare

@@ -48,3 +48,5 @@ OpenCode 分镜视频技能。由当前多模态模型规划镜头，本机 Comf
     python -B .opencode/skills/SplitVideoMaker/scripts/video.py status 0123456789ab
 
 也可在 OpenCode 里说“使用 SplitVideoMaker 停止任务 0123456789ab”。仅适用于新版启动的后台任务。停止请求在工作进程检查时生效，已完成片段保留。渲染期间只撤销本任务的队列项或指定 prompt_id 中断；需要 ComfyUI 支持按 prompt_id 中断。语音和视频编码过程中需等待当前步骤结束。
+
+新版工作进程确认停止后，若 ComfyUI 没有运行中或排队中的任务，会通过 /free 请求卸载模型并释放缓存，保留 8188 服务。释放异步执行，进度记录会显示是否已请求、跳过或未确认。再次生成时需重新加载模型。
