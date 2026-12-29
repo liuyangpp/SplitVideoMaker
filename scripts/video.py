@@ -29,9 +29,9 @@ def load(d,name):return json.loads((d/name).read_text(encoding='utf8'))
 def status(d):
     print(d.name,(d/'status.txt').read_text(encoding='utf8') if (d/'status.txt').exists() else '没有状态记录')
     if (d/'final.mp4').is_file():print(d/'final.mp4')
-def locked(root=ROOT):
+def locked(root=ROOT,blocking=False):
     f=(root/'.SplitVideoMaker.lock').open('a+b')
-    try:msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+    try:msvcrt.locking(f.fileno(),msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK,1)
     except OSError:
         f.close()
         raise ValueError('已有分镜任务正在运行')
@@ -45,7 +45,7 @@ def probe():
     return models[0]['id']
 
 def work(d,sid=None):
-    with locked(d.parent):
+    with locked(d.parent,blocking=True):
         if (d/'final.mp4').exists():return
         key=run(d,load(d,'request.json'),load(d,'storyboard.json'),api,sid)
         if key=='failed':raise RuntimeError((d/'status.txt').read_text(encoding='utf8'))
@@ -73,9 +73,19 @@ def dispatch(q,pic=None,sid=None,wait=False):
             with locked(root):return merge(d,load(d,'storyboard.json'))
         if (d/'final.mp4').exists():return (d/'status.txt').read_text(encoding='utf8')
         if not (d/'profile.json').exists():raise ValueError('旧项目无工作流快照')
-        probe()
-        with locked(root):(d/'stop.request').unlink(missing_ok=True)
-        return launch(d,sid or (load(d,'session.json')['id'] if (d/'session.json').exists() else None),wait)
+        # Existing jobs use their saved graph and never need model inference.
+        api('queue')
+        notify=sid or (load(d,'session.json')['id'] if (d/'session.json').exists() else None)
+        with locked(root):
+            stopped=d/'stop.request'
+            was_stopped=stopped.exists()
+            stopped.unlink(missing_ok=True)
+            if not wait:
+                try:return launch(d,notify)
+                except Exception:
+                    if was_stopped:stopped.touch()
+                    raise
+        return launch(d,notify,True)
     if not pic or len(pic)>20*1024**2:raise ValueError('请附一张20MiB以内的首帧图片')
     parts=parse(q)
     spec=profile(settings)
@@ -106,7 +116,10 @@ def main():
     src.add_argument('--stdin-image',action='store_true')
     c.add_argument('--notify-session')
     c.add_argument('--wait',action='store_true')
-    for name in ('status','stop','merge','resume'):sub.add_parser(name).add_argument('job')
+    for name in ('status','stop','merge'):sub.add_parser(name).add_argument('job')
+    resume=sub.add_parser('resume')
+    resume.add_argument('job')
+    resume.add_argument('--notify-session')
     worker=sub.add_parser('_worker')
     worker.add_argument('job')
     worker.add_argument('--notify-session')
@@ -120,7 +133,7 @@ def main():
         return
     if a.action!='create':
         d=folder(a.job,Path.cwd().parent if a.action=='_worker' else ROOT)
-        if a.action=='resume':return print(dispatch('续作 '+d.name))
+        if a.action=='resume':return print(dispatch('继续 '+d.name,sid=a.notify_session))
         if a.action=='stop':return print(request_stop(d))
         if a.action=='status':return status(d)
         if a.action=='_worker':

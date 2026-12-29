@@ -57,3 +57,20 @@ class Executor(unittest.TestCase):
         api=Mock(side_effect=[{},dict(queue_running=[[1,'known']],queue_pending=[])])
         self.assertIsNone(renderer.reconcile(api,'known'))
         self.assertEqual(api.call_count,2)
+
+    def test_continue_direct(self):
+        with tempfile.TemporaryDirectory() as temp:
+            d=Path(temp)/'0123456789ab'
+            d.mkdir()
+            (d/'profile.json').write_text('{}')
+            for name in ['继续','续作','恢复']:
+                (d/'stop.request').touch()
+                with patch('video.session_root',return_value=d.parent),patch('video.probe') as probe,patch('video.api',return_value={}),patch('video.launch',return_value='ok') as launch:
+                    self.assertEqual(video.dispatch(name+' '+d.name,sid='ses_test'),'ok')
+                    probe.assert_not_called()
+                    launch.assert_called_once_with(d,'ses_test')
+                    self.assertFalse((d/'stop.request').exists())
+            (d/'stop.request').touch()
+            with patch('video.session_root',return_value=d.parent),patch('video.api',side_effect=OSError):
+                with self.assertRaises(OSError):video.dispatch('继续 '+d.name,sid='ses_test')
+            self.assertTrue((d/'stop.request').exists())

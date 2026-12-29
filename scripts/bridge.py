@@ -67,7 +67,7 @@ def skill_request(messages):
  if re.fullmatch(r'(?:请|帮我)?(?:停止|取消|stop)\s*(?:任务)?\s*[a-f0-9]{12}',q,re.I):
   q='[分镜视频] 停止 '+job[0]
  elif job and re.match('续作|继续|恢复',q):
-  q='[分镜视频] 续作 '+job[0]
+  q='[分镜视频] 继续 '+job[0]
  elif job and re.search('进度|状态|完成了吗|结束了吗',q) and not any(x.get('type') in ('image_url','input_image','image') for x in parts):
   q='[分镜视频] 进度 '+job[0]
  elif not q.startswith('[分镜视频]'):
