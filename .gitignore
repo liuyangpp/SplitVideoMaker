@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.log
+*.db*
+*.wav
+*.mp4
+*.png
+*.jpg
+*.webp
+.env*
+videos/
+.venv/
+*.safetensors
+*.gguf
+
+local.json
