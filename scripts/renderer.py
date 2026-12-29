@@ -1,91 +1,149 @@
+"""Serial H3 executor. Persist intent before POST, reconcile before retry."""
+import json,os,sys,time,uuid,subprocess,shutil,urllib.error
 from pathlib import Path
-import json,time,random,threading,uuid,subprocess,urllib.error,re,math,shutil
+from graph import build,digest
+from job_control import check_stop,Stopped,cancel_prompt,release_if_idle
+from svm_events import report,segment,result
+
 R=Path(__file__).resolve().parent
-
-import os,sys
-config=R.parent/'local.json'
-settings=json.loads(config.read_text(encoding='utf-8-sig')) if config.exists() else {}
+def read(path):
+    return json.loads(path.read_text(encoding='utf-8-sig'))
+settings=read(R.parent/'local.json') if (R.parent/'local.json').exists() else {}
 py=os.getenv('SPLIT_VIDEO_PYTHON') or settings.get('python') or sys.executable
-from job_control import request_stop,check_stop,Stopped,cancel_prompt,release_if_idle
-from shot_timing import timing, render_seconds
-def save(d,name,data):
- (d/name).write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
-def run(d,q,parts,api):
- def status(t):(d/'status.txt').write_text(t,encoding='utf8')
- try:
-  check_stop(d)
-  from voice08 import prepare
-  status('正在合成中文台词')
-  prepare(d,parts)
-  argv=api('system_stats',None,8188)['system']['argv']
-  inp,out=[Path(argv[argv.index('--'+k+'-directory')+1]) for k in ['input','output']]
-  seed=random.randrange(10**9)
-  source=d/'reference.png'
-  if source.exists():
-   import struct
-   img_width,img_height=struct.unpack('>II',source.read_bytes()[16:24])
 
-  for i,p in enumerate(parts):
-   check_stop(d)
-   status(f'第 {i+1}/{len(parts)} 段，编写分镜')
-   s=p.get('prompt') or p.get('focus') or q
-   if not s:raise ValueError('分镜为空')
-   p['prompt']=s
-   save(d,'storyboard.json',parts)
-   check_stop(d)
-   if any(api('queue',None,8188).values()):raise RuntimeError('ComfyUI 正忙')
-   g=json.loads((R/'workflow.json').read_text(encoding='utf-8-sig'))
-   if source.exists():
-    g['131']['inputs'].update(width=img_width,height=img_height)
-    del g['115']
-   g['1']['inputs']['value']=('Seamless continuous motion from the input frame. Preserve subject identity and lighting. ' if i or source.exists() else '')+s+' No music, no text, no watermark.'
-   g['129']['inputs']['noise_seed']=seed
-   g['133']['inputs']['value']=render_seconds(p['frames'],i)
-   tag=f'q08-{d.name}-{i}'
-   g['92']['inputs']['filename_prefix']=tag
-   ref=inp/(tag+'.png')
-   use_ref=i>0 or source.exists()
-   if use_ref:
-    with ref.open('xb') as f:f.write((d/f'{i-1}.png' if i else source).read_bytes())
-    g['905']=dict(class_type='LoadImage',inputs=dict(image=ref.name))
-    g['131']['inputs']['first_frame']=['905',0]
-   status(f'ComfyUI 渲染第 {i+1}/{len(parts)} 段')
-   try:pid=api('prompt',{'prompt':g},8188)['prompt_id']
-   except urllib.error.HTTPError as e:
-    if use_ref:ref.unlink(missing_ok=True)
-    raise ValueError(e.read().decode()[:290])
-   save(d,f'{i}.json',dict(id=pid,graph=g))
-   signalled=None
-   for _ in range(1800):
-    if (d/'stop.request').exists():
-     if signalled!="queue_running":signalled=cancel_prompt(d,pid,i,api)
-     queue=api('queue',None,8188)
-     if not any(row[1]==pid for key in ('queue_running','queue_pending') for row in queue.get(key,[])):
-      if use_ref:ref.unlink(missing_ok=True)
-      raise Stopped()
-     time.sleep(1)
-     continue
-    h=api('history/'+pid,None,8188).get(pid)
-    if h:break
-    time.sleep(2)
-   if use_ref and h:ref.unlink(missing_ok=True)
-   check_stop(d)
-   if not h or h['status']['status_str']!='success':raise RuntimeError('检查 ComfyUI 任务 '+pid)
-   x=next(x for a in h['outputs']['92'].values() if isinstance(a,list) for x in a if isinstance(x,dict) and x.get('filename','').endswith('.mp4'))
-   shutil.move(out/x['subfolder']/x['filename'],d/f'{i}.mp4')
-   subprocess.run([py,'-B',str(R/'join08.py'),str(i)],cwd=d,check=True)
-  check_stop(d)
-  result=merge(d,parts)
-  if (d/"stop.request").exists():result+=" "+release_if_idle(api)
-  status(result)
- except Stopped:status("已停止 "+d.name+"，保留已完成片段。"+release_if_idle(api))
- except Exception as e:
-  message='任务失败 '+str(e)[:400]
-  if (d/'stop.request').exists():message+=' '+release_if_idle(api)
-  status(message)
+def save(d,name,data):
+    tmp=d/(name+'.tmp')
+    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
+    tmp.replace(d/name)
+
+def directories(api):
+    argv=api('system_stats')['system']['argv']
+    return [Path(settings['comfy_'+k] if 'comfy_'+k in settings else argv[argv.index('--'+k+'-directory')+1]).resolve()
+            for k in ('input','output')]
+
+def reconcile(api,pid):
+    h=api('history/'+pid).get(pid)
+    if h:return h
+    queue=api('queue')
+    if any(row[1]==pid for rows in queue.values() for row in rows):return None
+    return api('history/'+pid).get(pid,{})
+
+def submit(d,i,api,g,attempt,ref):
+    pid=str(uuid.uuid4())
+    record=dict(id=pid,graph=g,attempt=attempt,source_sha256=digest(ref))
+    save(d,f'{i}.json',record)
+    try:
+        reply=api('prompt',dict(prompt=g,prompt_id=pid,client_id='svm-'+d.name))
+    except urllib.error.HTTPError as e:
+        ref.unlink(missing_ok=True)
+        raise ValueError(e.read().decode()[:350]) from e
+    if reply['prompt_id']!=pid:
+        record['id']=reply['prompt_id']
+        save(d,f'{i}.json',record)
+    return record['id']
+
+def wait(d,i,api,pid):
+    signalled=None
+    for _ in range(1800):
+        if (d/'stop.request').exists():
+            if signalled!='queue_running':signalled=cancel_prompt(d,pid,i,api)
+            if reconcile(api,pid) is not None:raise Stopped()
+        else:
+            h=api('history/'+pid).get(pid)
+            if h:return h
+        time.sleep(2)
+    raise TimeoutError('等待超时。请检查进度后续作 '+pid)
+
+def render(d,i,p,spec,api,inp,out):
+    try:
+        return _render(d,i,p,spec,api,inp,out)
+    except Stopped:
+        (inp/f'q08-{d.name}-{i}.png').unlink(missing_ok=True)
+        raise
+
+def _render(d,i,p,spec,api,inp,out):
+    src=d/(f'{i-1}.png' if i else 'reference.png')
+    tag=f'q08-{d.name}-{i}'
+    ref=inp/(tag+'.png')
+    video=d/f'{i}.mp4'
+    log=d/f'{i}.json'
+    if video.exists() and (d/f'{i}.png').exists() and (d/f'{i}.ok').exists():
+        if read(d/f'{i}.ok')==[digest(src),digest(video),digest(d/f'{i}.png')]:return False
+        raise ValueError('已完成片段或首帧发生变化，请核对素材')
+    g=build(spec,p,i,src,tag,spec['seed'])
+    node=spec['mapping']['output'].split('.')[0]
+    for attempt in range(2):
+        check_stop(d)
+        if not video.exists():
+            h={}
+            if log.exists():
+                record=read(log)
+                if record['graph']!=g or record['source_sha256']!=digest(src):raise ValueError('工作流或首帧发生变化')
+                pid=record['id']
+                h=reconcile(api,pid)
+                if h is None:h=wait(d,i,api,pid)
+                if h and h['status']['status_str']!='success':h={}
+            if not h:
+                if any(api('queue').values()):raise RuntimeError('ComfyUI 正忙，稍后续作')
+                if ref.exists() and digest(ref)!=digest(src):raise ValueError('首帧文件冲突')
+                if not ref.exists():shutil.copyfile(src,ref)
+                check_stop(d)
+                pid=submit(d,i,api,g,attempt+1,ref)
+                h=wait(d,i,api,pid)
+            ref.unlink(missing_ok=True)
+            check_stop(d)
+            if h['status']['status_str']!='success':
+                if attempt:raise RuntimeError('渲染失败 '+pid)
+                continue
+            x=next(x for a in h['outputs'][node].values() if isinstance(a,list) for x in a
+                   if isinstance(x,dict) and x.get('filename','').lower().endswith('.mp4'))
+            generated=(out/x['subfolder']/x['filename']).resolve()
+            if not generated.is_relative_to(out) or not generated.name.startswith(tag):
+                raise ValueError('输出路径或任务标记错误')
+            tmp=d/f'{i}.partial'
+            shutil.copyfile(generated,tmp)
+            tmp.replace(video)
+            generated.unlink(missing_ok=True)
+        try:
+            subprocess.run([py,'-B',str(R/'join08.py'),str(i)],cwd=d,check=True)
+        except subprocess.CalledProcessError:
+            video.replace(d/f'{i}.invalid-{uuid.uuid4().hex[:8]}.mp4')
+            log.replace(d/f'{i}.invalid-{uuid.uuid4().hex[:8]}.json')
+            if attempt:raise
+            continue
+        save(d,f'{i}.ok',[digest(src),digest(video),digest(d/f'{i}.png')])
+        return True
+
+def run(d,q,parts,api,sid=None):
+    def status(t):(d/'status.txt').write_text(t,encoding='utf8')
+    try:
+        check_stop(d)
+        spec=read(d/'profile.json')
+        if spec.get('storyboard',digest(d/'storyboard.json'))!=digest(d/'storyboard.json'):raise ValueError('分镜清单已改变')
+        if spec['reference']!=digest(d/'reference.png'):raise ValueError('首帧已改变')
+        inp,out=directories(api)
+        for i,p in enumerate(parts):
+            check_stop(d)
+            status(f'ComfyUI 渲染第 {i+1}/{len(parts)} 段')
+            if render(d,i,p,spec,api,inp,out):
+                update=segment(d,parts,i)
+                status(update)
+                report(d,'part'+str(i+1),update,sid=sid,discover=not sid)
+        check_stop(d)
+        msg=merge(d,parts)
+        key='final'
+    except Stopped:
+        msg='已停止 '+d.name+'，保留已完成片段。'
+        key='stopped'
+    except Exception as e:
+        msg='任务失败 '+d.name+' '+str(e)[:400]
+        key='failed'
+    msg+='\n\n'+release_if_idle(api)
+    status(msg)
+    report(d,key,msg if key!='failed' else '任务 '+d.name+' 失败，请查看 status.txt 和 render.log。',sid=sid,discover=not sid)
+    return key
 
 def merge(d,parts):
- from voice08 import prepare
- if not (d/'speech-ready.json').exists():prepare(d,parts)
- subprocess.run([py,'-B',str(R/'join08.py')],cwd=d,check=True)
- return ("已加入中文台词配音。" if (d/'speech-ready.json').exists() else "")+("已使用上传图片作为首帧。" if (d/"reference.png").exists() else "")+f"已完成 {parts[-1]['scene']} 镜，{sum(x['frames'] for x in parts)/24:g} 秒。\n"+str(d/'final.mp4')
+    if not (d/'profile.json').exists():raise ValueError('旧版任务保留原片，不覆盖历史配音')
+    subprocess.run([py,'-B',str(R/'join08.py')],cwd=d,check=True)
+    return result(d,parts)

@@ -6,37 +6,43 @@ parts=json.loads(Path('storyboard.json').read_text(encoding='utf8'))
 def frames(i):
  n=48 if isinstance(parts[i],str) else parts[i]['frames']
  with av.open(f'{i}.mp4') as src:
+  if src.streams.video[0].average_rate!=24:raise ValueError('需要 24 fps 工作流')
   it=src.decode(video=0)
   if i and isinstance(parts[i],dict):next(it)
   for _ in range(n):yield next(it)
+import numpy as np
+def track(i,n):
+ # Match the exact video trim, including the repeated boundary frame.
+ with av.open(f'{i}.mp4') as src:
+  if not src.streams.audio:raise ValueError(f'第{i+1}段缺少工作流原声音轨')
+  rs=av.AudioResampler(format='fltp',layout='stereo',rate=48000)
+  chunks=[a.to_ndarray() for f in src.decode(audio=0) for a in rs.resample(f)]
+  chunks.extend(a.to_ndarray() for a in rs.resample(None))
+  if not chunks:raise ValueError('音轨为空')
+  start=2000 if i else 0
+  buf=np.concatenate(chunks,axis=1)[:,start:start+n*2000].copy()
+  if buf.shape[1]<n*2000-2048 or not np.isfinite(buf).all():raise ValueError('音轨过短或异常')
+  if buf.size==0 or np.max(np.abs(buf))<1e-5:raise ValueError('分段原声音轨静音')
+  # Five millisecond edge fades suppress splice clicks without moving speech.
+  fade=np.linspace(0,1,min(240,buf.shape[1]//2),dtype=np.float32)
+  buf[:,:len(fade)]*=fade
+  buf[:,-len(fade):]*=fade[::-1]
+  return np.pad(buf,((0,0),(0,n*2000-buf.shape[1])))
 if len(sys.argv)>1:
  i=int(sys.argv[1])
  for f in frames(i):pass
+ track(i,parts[i]['frames'])
  f.to_image().save(f'{i}.png')
  sys.exit()
-import numpy as np
-speech=Path('speech-ready.json')
-def track():
- for line in json.loads(speech.read_text(encoding='utf8')):
-  with av.open(f"voice-{line['start']}.wav") as src:
-   rs=av.AudioResampler(format='fltp',layout='mono',rate=48000)
-   chunks=[a.to_ndarray()[0] for f in src.decode(audio=0) for a in rs.resample(f)]
-   chunks.extend(a.to_ndarray()[0] for a in rs.resample(None))
-   samples=np.concatenate(chunks)
-   peak=np.max(np.abs(samples))
-   if peak<0.0001:raise ValueError('silent speech')
-   samples*=min(.85/peak,8)
-   offset=line['start']*2000+min(6000,max(0,(line['frames']*2000-len(samples))//2))
-   yield offset,samples
 count=0
-with av.open('joining.mp4','w') as out:
+with av.open('joining.mp4','w',options={'movflags':'+faststart'}) as out:
  v=out.add_stream('libx264',rate=24)
  v.pix_fmt='yuv420p'
- if speech.exists():
-  audio=out.add_stream('aac',rate=48000)
-  audio.layout='mono'
-  audio.bit_rate=96000
-  cues=list(track())
+ audio=out.add_stream('aac',rate=48000)
+ audio.layout='stereo'
+ audio.disposition=1
+ audio.bit_rate=160000
+
  for i in range(len(parts)):
   for j,f in enumerate(frames(i)):
    if not count:v.width,v.height=f.width,f.height
@@ -50,22 +56,21 @@ with av.open('joining.mp4','w') as out:
    out.mux(v.encode(f))
    count+=1
   last=f.to_image()
-  if speech.exists():
-   start=count-parts[i]['frames']
-   left,right=start*2000,count*2000
-   buf=np.zeros((1,right-left),dtype='float32')
-   for at,x in cues:
-    a,b=max(left,at),min(right,at+len(x))
-    if a<b:buf[0,a-left:b-left]=x[a-at:b-at]
-   af=av.AudioFrame.from_ndarray(buf,format='fltp',layout='mono')
-   af.sample_rate=48000
-   af.time_base=Fraction(1,48000)
-   af.pts=left
-   out.mux(audio.encode(af))
+  n=parts[i]['frames']
+  af=av.AudioFrame.from_ndarray(track(i,n),format='fltp',layout='stereo')
+  af.sample_rate=48000
+  af.time_base=Fraction(1,48000)
+  af.pts=(count-n)*2000
+  out.mux(audio.encode(af))
  out.mux(v.encode())
- if speech.exists():out.mux(audio.encode())
-with av.open('joining.mp4') as src:assert sum(1 for f in src.decode(video=0))==count
-if speech.exists():
- with av.open('joining.mp4') as src:
-  assert abs(sum(f.samples for f in src.decode(audio=0))-count*2000)<=1024
+ out.mux(audio.encode())
+with av.open('joining.mp4') as src:
+ if sum(1 for f in src.decode(video=0))!=count:raise ValueError('帧数异常')
+with av.open('joining.mp4') as src:
+ size=0
+ peak=0
+ for f in src.decode(audio=0):
+  size+=f.samples
+  peak=max(peak,float(np.max(np.abs(f.to_ndarray()))))
+ if abs(size-count*2000)>1024 or peak<1e-5:raise ValueError('Invalid or silent native track')
 Path('joining.mp4').replace('final.mp4')

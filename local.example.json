@@ -1,4 +1,5 @@
 {
   "python": "D:/ComfyUI/.venv/Scripts/python.exe",
-  "output": "D:/Videos/SplitVideoMaker"
+  "model_port": 18088,
+  "bridge_port": 8080
 }

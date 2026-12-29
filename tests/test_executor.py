@@ -1,0 +1,59 @@
+import unittest,sys,tempfile,struct
+from pathlib import Path
+from unittest.mock import Mock,patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+import video,renderer
+from board import parse
+from graph import profile
+
+class Executor(unittest.TestCase):
+    def test_no_image_no_service_use(self):
+        with patch('video.probe') as probe,patch('video.api') as api:
+            with self.assertRaises(ValueError):video.dispatch('第一镜2秒：湖水')
+            probe.assert_not_called()
+            api.assert_not_called()
+    def test_paths(self):
+        api=lambda _:dict(system=dict(argv=['--input-directory','input','--output-directory','render']))
+        with patch.dict(renderer.settings,{'output':'jobs'},clear=True):
+            self.assertEqual(renderer.directories(api)[1],Path('render').resolve())
+    def test_receipt_resume(self):
+        with tempfile.TemporaryDirectory() as temp:
+            d=Path(temp)
+            (d/'reference.png').write_bytes(bytes(16)+struct.pack('>II',832,480))
+            tag='q08-'+d.name+'-0'
+            p=parse('2秒：湖面。')[0]
+            spec=dict(profile({}),seed=17)
+            submitted=[]
+            def server(path,data=None):
+                if path=='queue':return dict(queue_running=[],queue_pending=[])
+                if path=='prompt':
+                    submitted.append(data)
+                    self.assertEqual(data['prompt']['1']['inputs']['value'],'湖面。')
+                    raise TimeoutError('lost POST response')
+                self.assertEqual(path,'history/'+submitted[0]['prompt_id'])
+                return {submitted[0]['prompt_id']:dict(status=dict(status_str='success'),
+                        outputs={'92':{'images':[dict(filename=tag+'.mp4',subfolder='')]}})}
+            with self.assertRaises(TimeoutError):renderer.render(d,0,p,spec,server,d,d)
+            (d/(tag+'.mp4')).write_bytes(b'video')
+            with patch('renderer.subprocess.run',side_effect=lambda *a,**k:(d/'0.png').write_bytes(b'end')):
+                self.assertTrue(renderer.render(d,0,p,spec,server,d,d))
+                self.assertFalse(renderer.render(d,0,p,spec,server,d,d))
+            self.assertEqual(len(submitted),1)
+    def test_bound_retry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            d=Path(temp)
+            (d/'reference.png').write_bytes(bytes(16)+struct.pack('>II',832,480))
+            sent=[]
+            def server(path,data=None):
+                if path=='queue':return dict(queue_pending=[],queue_running=[])
+                if path=='prompt':
+                    sent.append(data['prompt_id'])
+                    return data
+                return {sent[-1]:dict(status=dict(status_str='error'))}
+            with self.assertRaises(RuntimeError):
+                renderer.render(d,0,parse('2秒：远山')[0],dict(profile({}),seed=1),server,d,d)
+            self.assertEqual(len(set(sent)),2)
+    def test_busy_reconnect(self):
+        api=Mock(side_effect=[{},dict(queue_running=[[1,'known']],queue_pending=[])])
+        self.assertIsNone(renderer.reconcile(api,'known'))
+        self.assertEqual(api.call_count,2)

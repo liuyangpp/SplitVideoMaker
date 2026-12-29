@@ -14,3 +14,21 @@ videos/
 *.gguf
 
 local.json
+/SplitVideoMaker/
+*.mov
+*.mkv
+*.webm
+*.avi
+*.m4v
+*.jpeg
+*.mp3
+*.flac
+*.aac
+*.m4a
+*.partial
+local.*.json
+!local.example.json
+**/session.json
+**/request.json
+**/storyboard.json
+**/profile.json

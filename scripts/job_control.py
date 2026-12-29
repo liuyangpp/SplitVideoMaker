@@ -23,7 +23,11 @@ def cancel_prompt(d,pid,index,api):
     for key in ('queue_pending','queue_running'):
         for item in queue.get(key,[]):
             if item[1]!=pid:continue
-            tag=item[2].get('92',{}).get('inputs',{}).get('filename_prefix')
+            field='92.filename_prefix'
+            if (d/'profile.json').exists():
+                field=json.loads((d/'profile.json').read_text(encoding='utf8'))['mapping']['output']
+            node,keyname=field.split('.',1)
+            tag=item[2].get(node,{}).get('inputs',{}).get(keyname)
             if tag!=f'q08-{d.name}-{index}':raise RuntimeError('任务标记不匹配，未中断')
             path,body=('queue',{'delete':[pid]}) if key=='queue_pending' else ('interrupt',{'prompt_id':pid})
             req=urllib.request.Request('http://127.0.0.1:8188/'+path,json.dumps(body).encode(),{'Content-Type':'application/json'})
