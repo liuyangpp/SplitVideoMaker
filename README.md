@@ -32,14 +32,28 @@ OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调�
 - 每秒 24 帧，按最近帧取整，单镜至少两帧，单任务最多 600 秒。超过 60 秒的单镜按工作流上限均分，沿用同一镜号和原文。60 秒是逻辑上限，显存不足时请主动缩短每镜。
 - 首镜使用上传首帧，后续镜头使用前一段有效尾帧。H3 会向上对齐采样帧数。成片裁去多余帧和跨镜重复帧，起始四帧做过渡，音频同步裁切。H3 原生生成对白和环境音，语言、台词逐字准确性、人物一致性与口型均取决于生成模型。不会自动补写或补配音。短镜请为台词留出首尾余量。建议直接写“旁白”并用引号标注台词，过长的说话方式说明有时会被模型念出来。
 
+## 直连模型的任务控制
+
+如果本地模型直接监听 8080，OpenCode 保持连接该模型。在本地 local.json 设置 model_port 为 8080。无需运行 bridge.py。将 opencode-plugin/index.ts 安装在项目的 .opencode/plugins/splitvideo-control/index.ts 下。仅安装受信任的本机插件。该插件使用 OpenCode V2 的 prompt 钩子处理已有任务的控制命令，通过固定参数运行 Python，不依赖模型理解目录。适用于 Windows 和项目级技能，已验证 OpenCode 2.7.0。新建任务仍需使用技能工具或 CLI。
+
+```powershell
+$plugin = '.opencode/plugins/splitvideo-control'
+New-Item -ItemType Directory -Force $plugin | Out-Null
+Copy-Item .opencode/skills/SplitVideoMaker/opencode-plugin/index.ts "$plugin/index.ts"
+```
+
+插件仅匹配完整的文字控制指令。不要附图。任务号与 OpenCode 会话号不同，无需添加 ses_。对 local 提供商，插件在控制指令响应中展示程序结果，避免模型改写。普通聊天照常使用直接连接。
+
 ## 任务操作
+
+恢复任务的标准指令为 `[分镜视频] 继续 任务号`，兼容旧称“续作”。恢复只读取已有工作流并连接 ComfyUI，不再探测聊天模型端口。
 
 将下列示例中的编号换成回执里的 12 位任务号。每条单独发送。
 
 ```text
 [分镜视频] 进度 0123456789ab
 [分镜视频] 停止 0123456789ab
-[分镜视频] 续作 0123456789ab
+[分镜视频] 继续 0123456789ab
 [分镜视频] 合成 0123456789ab
 ```
 
@@ -65,7 +79,7 @@ $video = "$skill/scripts/video.py"
 if (-not (Test-Path "$skill/local.json")) { Copy-Item "$skill/local.example.json" "$skill/local.json" }
 ```
 
-### 2. 本机服务
+### 2. 本机服务（可选桥接模式）
 
 编辑 local.json。python 填安装了 av、numpy 和 Pillow 的解释器绝对路径。合成直接使用 PyAV 调用 FFmpeg 库。model_port 默认 18088，bridge_port 默认 8080，两者必须不同。ComfyUI 使用 127.0.0.1:8188。如 /system_stats 不含 --input-directory 或 --output-directory，用 comfy_input 和 comfy_output 分别指定 ComfyUI 的绝对交接目录。这两个字段不改变项目输出位置。
 
