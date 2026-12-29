@@ -1,7 +1,7 @@
 import argparse,base64,json,os,re,sqlite3,subprocess,sys,urllib.request,uuid,msvcrt
 from pathlib import Path
 from renderer import timing,save,run,merge,py,R,settings
-ROOT=Path(os.getenv('SPLIT_VIDEO_OUTPUT') or settings.get('output') or Path.home()/'Videos'/'split-video').expanduser().resolve()
+ROOT=Path(os.getenv('SPLIT_VIDEO_OUTPUT') or settings.get('output') or Path.home()/'Videos'/'split-video-maker').expanduser().resolve()
 def api(path,data=None,port=8188):
     if port!=8188:raise ValueError('ComfyUI only')
     req=urllib.request.Request('http://127.0.0.1:8188/'+path,None if data is None else json.dumps(data).encode(),{'Content-Type':'application/json'})
@@ -25,7 +25,7 @@ def status(d):
     print(d.name,(d/'status.txt').read_text(encoding='utf8') if (d/'status.txt').exists() else '没有状态记录')
     if (d/'final.mp4').is_file():print(d/'final.mp4')
 def locked():
-    f=(ROOT/'.split-video.lock').open('a+b')
+    f=(ROOT/'.split-video-maker.lock').open('a+b')
     try:msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
     except OSError:raise ValueError('已有分镜任务正在运行')
     return f

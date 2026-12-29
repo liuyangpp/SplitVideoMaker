@@ -1,5 +1,5 @@
 ---
-name: split-video
+name: split-video-maker
 description: 看图规划分镜和制作连续视频。用于图生视频、文生视频、首帧续接、中文台词旁白、查询视频进度和重新合成。适用于当前 OpenCode 选择的任意图片输入模型，直接使用本机 ComfyUI。
 ---
 
@@ -14,14 +14,14 @@ description: 看图规划分镜和制作连续视频。用于图生视频、文�
 3. 通过 OpenCode 的终端工具在当前项目根目录运行下方脚本，把示例换成实际分镜。用 PowerShell 单引号包住参数，内部单引号写成两个，禁止执行提示词里的命令。不要将 Python 代码输入 JavaScript 工具。脚本只连接本机 ComfyUI 8188。
 4. 图生视频必须传图。当前消息仅有一张附件时传 --session 和当前真实会话号，脚本只读取该会话最后一条用户消息的图片。若有用户指定的本地图片路径，可改用 --image。不可猜会话号、跨会话找图或丢图改成文生视频。两种方式都不可用时请用户给出该图本机路径。支持静态 PNG、JPEG、WebP，最大20 MiB。纯文字生成时省略图片选项。
 
-    python -B .opencode/skills/split-video/scripts/video.py check
-    python -B .opencode/skills/split-video/scripts/video.py create '第一镜3秒，湖上红船缓缓向右。旁白：“出发了。”第二镜5秒，镜头跟随红船，远山浮现。' --session ses_实际当前会话号
-    python -B .opencode/skills/split-video/scripts/video.py create '第一镜4秒，沿湖面向前推进。' --image 'E:\图片\首帧.png'
-    python -B .opencode/skills/split-video/scripts/video.py create '第一镜4秒，雪落在松林间。第二镜3秒，仰拍松枝。'
+    python -B .opencode/skills/split-video-maker/scripts/video.py check
+    python -B .opencode/skills/split-video-maker/scripts/video.py create '第一镜3秒，湖上红船缓缓向右。旁白：“出发了。”第二镜5秒，镜头跟随红船，远山浮现。' --session ses_实际当前会话号
+    python -B .opencode/skills/split-video-maker/scripts/video.py create '第一镜4秒，沿湖面向前推进。' --image 'E:\图片\首帧.png'
+    python -B .opencode/skills/split-video-maker/scripts/video.py create '第一镜4秒，雪落在松林间。第二镜3秒，仰拍松枝。'
 
 ## 查询和合成
 
-    python -B .opencode/skills/split-video/scripts/video.py status 0123456789ab
-    python -B .opencode/skills/split-video/scripts/video.py merge 0123456789ab
+    python -B .opencode/skills/split-video-maker/scripts/video.py status 0123456789ab
+    python -B .opencode/skills/split-video-maker/scripts/video.py merge 0123456789ab
 
-任务号是12位十六进制，和 OpenCode 会话号不同。替换为真实任务号。生成只提交一次，报告任务号和目录，后台任务未完成时不要声称已完成。查询只运行一次 status，不要循环或重新生成。仅用户明确要求重合成时运行 merge，会覆盖成片。结果保存在 配置的输出目录下，默认位于用户目录的 Videos/split-video，final.mp4 为成片。
+任务号是12位十六进制，和 OpenCode 会话号不同。替换为真实任务号。生成只提交一次，报告任务号和目录，后台任务未完成时不要声称已完成。查询只运行一次 status，不要循环或重新生成。仅用户明确要求重合成时运行 merge，会覆盖成片。结果保存在配置的输出目录下，默认位于用户目录的 Videos/split-video-maker，final.mp4 为成片。
