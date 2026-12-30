@@ -7,6 +7,7 @@ from graph import profile,digest
 from renderer import save,run,merge,py,R,settings
 from project import installed,session_root
 from errors import explain
+from session_title import rename
 ROOT=installed(__file__)
 def api(path,data=None,port=8188):
     if port!=8188:raise ValueError('ComfyUI only')
@@ -124,7 +125,13 @@ def dispatch(q,pic=None,sid=None,wait=False):
         spec['storyboard']=digest(d/'storyboard.json')
         save(d,'profile.json',spec)
         (d/'status.txt').write_text('已提交',encoding='utf8')
-    return launch(d,sid,wait)
+    receipt=launch(d,sid,wait)
+    if sid:
+        try:
+            rename(sid)
+        except Exception:
+            receipt+='\n\n会话名称自动设置失败，任务已提交。可手动将会话重命名为 SVM-'+sid[4:16]+'。'
+    return receipt
 
 def main():
     p=argparse.ArgumentParser()

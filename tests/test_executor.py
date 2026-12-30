@@ -18,9 +18,10 @@ class Executor(unittest.TestCase):
             def normalize(args,cwd,**kwargs):
                 (cwd/'reference.png').write_bytes(b'frame')
                 return Mock(returncode=0)
-            with patch('video.ROOT',root),patch('video.session_root',return_value=root),patch.dict(video.settings,{'model_port':0}),patch('video.api',return_value={'queue_running':[],'queue_pending':[]}) as api,patch('video.subprocess.run',side_effect=normalize),patch('video.launch',return_value='ok'):
+            with patch('video.ROOT',root),patch('video.session_root',return_value=root),patch.dict(video.settings,{'model_port':0}),patch('video.api',return_value={'queue_running':[],'queue_pending':[]}) as api,patch('video.subprocess.run',side_effect=normalize),patch('video.launch',return_value='ok'),patch('video.rename') as rename:
                 self.assertEqual(video.dispatch('第一镜2秒：湖水',b'frame',sid='ses_test'),'ok')
                 api.assert_called_once_with('queue')
+                rename.assert_called_once_with('ses_test')
 
     def test_paths(self):
         api=lambda _:dict(system=dict(argv=['--input-directory','input','--output-directory','render']))
