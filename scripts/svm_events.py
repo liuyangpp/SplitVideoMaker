@@ -39,17 +39,27 @@ def report(d,key,text,sid=None,discover=False):
     except Exception as e:
         print('OpenCode notification unavailable:',str(e)[:160],flush=True)
 
-def segment(d,parts,i):
+def elapsed(seconds):
+    seconds=max(0,round(seconds))
+    hours,seconds=divmod(seconds,3600)
+    minutes,seconds=divmod(seconds,60)
+    return (f'{hours}小时' if hours else '')+(f'{minutes}分' if minutes or hours else '')+f'{seconds}秒'
+
+def segment(d,parts,i,started=None):
     seconds=sum(p['frames'] for p in parts[:i+1])/24
     total=sum(p['frames'] for p in parts)/24
     return (f'任务 {d.name} · 已完成第 {i+1}/{len(parts)} 段（第 {parts[i]["scene"]} 镜），'
-            f'累计 {seconds:g}/{total:g} 秒。'+(' 正在合成成片。' if i+1==len(parts) else ''))
+            f'累计 {seconds:g}/{total:g} 秒。'+(f' 本段用时 {elapsed(time.time()-started)}。' if started is not None else '')+(' 正在合成成片。' if i+1==len(parts) else ''))
 
 def result(d,parts):
     path=d/'final.mp4'
     if not path.is_file() or not path.stat().st_size:raise ValueError('未找到成片')
     n=sum(p['frames'] for p in parts)
     text=f'任务 {d.name} 已完成 · {parts[-1]["scene"]} 镜 · {n/24:g} 秒 · {n} 帧'
+    timing=d/'timing.json'
+    if timing.exists():
+        data=json.loads(timing.read_text(encoding='utf8'))
+        if data.get('completed') is not None:text+=f" · 总用时 {elapsed(data['completed']-data['started'])}"
     if (d/'profile.json').exists():text+=' · 工作流原声'
     elif (d/'speech-ready.json').exists():text+=' · 中文配音'
     text+='\n\n[打开成片 final.mp4]('+path.as_uri()+')'

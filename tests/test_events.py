@@ -1,4 +1,4 @@
-import unittest,sys,tempfile
+import unittest,sys,tempfile,json
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
@@ -14,7 +14,11 @@ class TestEvents(unittest.TestCase):
             self.assertIn('2/2',segment(d,parts,1))
             with self.assertRaises(ValueError):result(d,parts)
             (d/'final.mp4').write_bytes(b'test')
+            with patch('svm_events.time.time',return_value=130):
+                self.assertIn('本段用时 30秒',segment(d,parts,0,100))
+            (d/'timing.json').write_text(json.dumps({'started':100,'completed':3770}))
             message=result(d,parts)
+            self.assertIn('总用时 1小时1分10秒',message)
             self.assertIn((d/'final.mp4').as_uri(),message)
             with patch('svm_events.origin',side_effect=OSError('offline')):
                 report(d,'final',message,discover=True)

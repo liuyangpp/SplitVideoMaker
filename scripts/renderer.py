@@ -117,6 +117,9 @@ def _render(d,i,p,spec,api,inp,out):
 
 def run(d,q,parts,api,sid=None):
     def status(t):(d/'status.txt').write_text(t,encoding='utf8')
+    timing_path=d/'timing.json'
+    timing=read(timing_path) if timing_path.exists() else {'started':time.time(),'segments':{}}
+    save(d,'timing.json',timing)
     try:
         check_stop(d)
         spec=read(d/'profile.json')
@@ -126,12 +129,17 @@ def run(d,q,parts,api,sid=None):
         for i,p in enumerate(parts):
             check_stop(d)
             status(f'ComfyUI 渲染第 {i+1}/{len(parts)} 段')
+            started=timing['segments'].setdefault(str(i),time.time())
+            save(d,'timing.json',timing)
             if render(d,i,p,spec,api,inp,out):
-                update=segment(d,parts,i)
+                update=segment(d,parts,i,started)
                 status(update)
                 report(d,'part'+str(i+1),update,sid=sid,discover=not sid)
         check_stop(d)
         msg=merge(d,parts)
+        timing['completed']=time.time()
+        save(d,'timing.json',timing)
+        msg=result(d,parts)
         key='final'
     except Stopped:
         msg='已停止 '+d.name+'，保留已完成片段。'
