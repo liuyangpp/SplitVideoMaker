@@ -6,6 +6,7 @@ from board import parse
 from graph import profile,digest
 from renderer import save,run,merge,py,R,settings
 from project import installed,session_root
+from errors import explain
 ROOT=installed(__file__)
 def api(path,data=None,port=8188):
     if port!=8188:raise ValueError('ComfyUI only')
@@ -166,7 +167,9 @@ def main():
             except Exception as exc:
                 if not (d/'status.txt').read_text(encoding='utf8').startswith('任务失败'):
                     from svm_events import report
-                    text='任务失败 '+d.name+' '+str(exc)
+                    text=(f'任务失败 {d.name}：后台执行异常。\n原因和建议：{explain(exc)}\n'
+                          f'任务目录：{d}\n日志：{d / "render.log"}\n'
+                          f'排除问题后可发送 [SVM] 继续 {d.name}。')
                     (d/'status.txt').write_text(text,encoding='utf8')
                     report(d,'failed',text,sid=a.notify_session,discover=not a.notify_session)
                 raise
@@ -191,4 +194,4 @@ def main():
     print(dispatch(q,pic,sid,a.wait))
 if __name__=='__main__':
     try:main()
-    except Exception as e:sys.exit('分镜任务异常：'+str(e)[:350])
+    except Exception as e:sys.exit('SVM 操作失败：'+explain(e))

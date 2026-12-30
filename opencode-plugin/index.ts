@@ -50,7 +50,9 @@ export default Plugin.define({
   id: "splitvideo-control",
   async setup(ctx) {
     if (typeof createServer === "function") listenForReceipts()
+    const pendingResults = new Map<string,string>()
     await ctx.session.hook("prompt", async event => {
+      pendingResults.delete(event.sessionID)
       const text = (event.prompt.text || "").trim()
       const files = event.prompt.files ?? []
       const selected = /^@SplitVideoMaker(?:\s|$)/i.test(text) ||
@@ -65,7 +67,7 @@ export default Plugin.define({
           if (data) scripts.add(Buffer.from(data, "base64").toString("utf8").trim())
         }
         if (scripts.size > 1) {
-          event.prompt.text = "[SVM]\n[SVM_RESULT] 已执行。仅原样展示以下结果，不再调用工具。\n请只附一份分镜稿。"
+          pendingResults.set(event.sessionID, "请只附一份分镜稿。")
           event.prompt.skills = []
           return
         }
@@ -123,15 +125,26 @@ export default Plugin.define({
         const r = await pending
         result = r.stdout.trim()
       } catch (error) {
-        result = String(error.stderr || error.message).trim().slice(-450)
+        if (error.code === "ENOENT") {
+          result = "SVM 无法启动 Python。请检查 Python 是否已安装并加入 PATH，然后重启 OpenCode。"
+        } else if (error.killed || error.code === "ETIMEDOUT") {
+          result = "SVM 请求超时，任务是否已提交无法确认。请先检查 ComfyUI 队列和已有任务进度，再决定是否续作或重新提交，避免重复生成。"
+        } else {
+          result = String(error.stderr || error.message || "未知错误").trim().slice(-1500)
+        }
       }
-      event.prompt.text = q+"\n[SVM_RESULT] 已执行。仅原样展示以下结果，不再调用工具。\n"+result
+      pendingResults.set(event.sessionID, result)
       event.prompt.skills = []
     })
     // Keep status and video links intact even on very small chat models.
     const replies = new Map<string,string>()
     await ctx.session.hook("context", event => {
       replies.delete(event.sessionID)
+      const pending = pendingResults.get(event.sessionID)
+      if (pending !== undefined) {
+        pendingResults.delete(event.sessionID)
+        event.messages.push({role:"user",content:[{type:"text",text:"[SVM_RESULT] 已执行。仅原样展示以下结果，不再调用工具。\n"+pending}]})
+      }
       // Skill documentation mentions both markers. Match only complete envelopes.
       let body = ""
       JSON.stringify(event.messages.at(-1) ?? {}, (_, value) => {

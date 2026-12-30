@@ -5,6 +5,7 @@ from graph import build,digest
 from job_control import check_stop,Stopped,cancel_prompt,release_if_idle
 from svm_events import report,segment,result
 import power
+from errors import explain
 
 R=Path(__file__).resolve().parent
 def read(path):
@@ -94,7 +95,11 @@ def _render(d,i,p,spec,api,inp,out):
             ref.unlink(missing_ok=True)
             check_stop(d)
             if h['status']['status_str']!='success':
-                if attempt:raise RuntimeError('渲染失败 '+pid)
+                if attempt:
+                    messages=h.get('status',{}).get('messages',[])
+                    details=next((m[1] for m in reversed(messages) if isinstance(m,list) and len(m)>1 and m[0]=='execution_error' and isinstance(m[1],dict)),{})
+                    reason=str(details.get('exception_message') or details.get('exception_type') or 'ComfyUI 未返回具体原因')[:400]
+                    raise RuntimeError(f'ComfyUI 渲染失败（节点 {details.get("node_id", "未知")}）：{reason}')
                 continue
             x=next(x for a in h['outputs'][node].values() if isinstance(a,list) for x in a
                    if isinstance(x,dict) and x.get('filename','').lower().endswith('.mp4'))
@@ -120,6 +125,7 @@ def run(d,q,parts,api,sid=None):
     timing_path=d/'timing.json'
     timing=read(timing_path) if timing_path.exists() else {'started':time.time(),'segments':{}}
     save(d,'timing.json',timing)
+    stage='准备任务'
     try:
         check_stop(d)
         spec=read(d/'profile.json')
@@ -128,6 +134,7 @@ def run(d,q,parts,api,sid=None):
         inp,out=directories(api)
         for i,p in enumerate(parts):
             check_stop(d)
+            stage=f'渲染第 {i+1}/{len(parts)} 段（第 {p["scene"]} 镜）'
             status(f'ComfyUI 渲染第 {i+1}/{len(parts)} 段')
             started=timing['segments'].setdefault(str(i),time.time())
             save(d,'timing.json',timing)
@@ -136,6 +143,7 @@ def run(d,q,parts,api,sid=None):
                 status(update)
                 report(d,'part'+str(i+1),update,sid=sid,discover=not sid)
         check_stop(d)
+        stage='合成与校验成片'
         msg=merge(d,parts)
         timing['completed']=time.time()
         save(d,'timing.json',timing)
@@ -145,12 +153,14 @@ def run(d,q,parts,api,sid=None):
         msg='已停止 '+d.name+'，保留已完成片段。'
         key='stopped'
     except Exception as e:
-        msg='任务失败 '+d.name+' '+str(e)[:400]
+        msg=(f'任务失败 {d.name}：{stage}。\n原因和建议：{explain(e)}\n'
+             f'任务目录：{d}\n日志：{d / "render.log"}\n'
+             f'排除问题后可发送 [SVM] 继续 {d.name}；已完成的片段会保留。')
         key='failed'
     released=release_if_idle(api)
     msg+='\n\n'+released
     status(msg)
-    delivered=report(d,key,msg if key!='failed' else '任务 '+d.name+' 失败，请查看 status.txt 和 render.log。',sid=sid,discover=not sid)
+    delivered=report(d,key,msg,sid=sid,discover=not sid)
     if sid and key=='final':
         power.finish(d,sid,api,delivered and released.startswith('已请求 ComfyUI 卸载'))
     return key

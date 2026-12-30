@@ -5,8 +5,8 @@ const read = path => readFileSync(new URL(path,import.meta.url),"utf8")
 const source = stripTypeScriptTypes(read("../opencode-plugin/index.ts")).replace("const run = promisify(execFile)", "").replace(/^import .*$/gm,"").replace("export default Plugin.define(","return (")
 const hooks={}
 await Function(source)().setup({session:{hook:(k,f)=>hooks[k]=f}})
-async function check(text, expected){
- const e={sessionID:"test",messages:[{role:"user",content:[{text}]}],tools:{shell:{}},model:{providerID:"local"},options:{},system:[]}
+async function check(text, expected, sessionID="test"){
+ const e={sessionID,messages:[{role:"user",content:[{text}]}],tools:{shell:{}},model:{providerID:"local"},options:{},system:[]}
  hooks.context(e)
  assert.equal("shell" in e.tools,!expected)
  assert.equal(e.options.maxTokens,expected?1:undefined)
@@ -32,21 +32,23 @@ const plugin = Function("run","join",source)(mockRun,join)
 await plugin.setup({location:{directory:"E:/Agent-workspace"},session:{hook:(k,f)=>hooks[k]=f}})
 const first = {mime:"image/jpeg",data:Buffer.from("frame").toString("base64")}
 const prompt = {text:"@SplitVideoMaker [SVM] 分镜 1（0-10 秒）\r\n山间日出",files:[first],skills:[{}]}
+const originalText = prompt.text
 const sessionID="ses_test123"
 await hooks.prompt({sessionID,prompt})
 assert.equal(calls.length,1)
-assert.match(prompt.text,/山间日出/)
+assert.equal(prompt.text,originalText)
 assert.deepEqual(calls[0].args.slice(2),["create","--stdin-image","--notify-session",sessionID,"--","分镜 1（0-10 秒）\r\n山间日出"])
 assert.equal(calls[0].image.toString(),"frame")
 assert.deepEqual(prompt.skills,[])
-await check(prompt.text,"已提交 123456abcdef")
+await check(prompt.text,"已提交 123456abcdef",sessionID)
 const duplicate = {text:"[SVM] 第一镜2秒：山",files:[{uri:"data:image/jpeg;base64,"+first.data},{uri:"data:image/jpeg;base64,"+first.data,mention:{start:0,end:1}}]}
 await hooks.prompt({sessionID,prompt:duplicate})
 assert.equal(calls.length,2)
 assert.equal(calls[1].image.toString(),"frame")
 const different = {text:"[SVM] 第一镜2秒：山",files:[first,{...first,data:"YWJj"}]}
 await hooks.prompt({sessionID,prompt:different})
-assert.match(different.text,/多张不同/)
+assert.equal(different.text,"[SVM] 第一镜2秒：山")
+await check(different.text,"多张不同",sessionID)
 await hooks.prompt({sessionID,prompt:{text:"讨论分镜",files:[first]}})
 assert.equal(calls.length,2)
 await hooks.prompt({sessionID,prompt:{text:"[SVM] 进度 012345abcdef"}})
@@ -54,7 +56,8 @@ assert.deepEqual(calls[2].args.slice(2),["status","012345abcdef"])
 
 const missing = {text:"[SVM] 第一镜2秒：湖面",files:[]}
 await hooks.prompt({sessionID,prompt:missing})
-assert.match(missing.text,/请附一张可读取/)
+assert.equal(missing.text,"[SVM] 第一镜2秒：湖面")
+await check(missing.text,"请附一张可读取",sessionID)
 assert.equal(calls.length,3)
 const story = "分镜 1（0-2 秒）\n湖面涟漪。".padEnd(2400,"水")
 const pasted = {name:"Pasted Text",uri:"data:text/plain;base64,"+Buffer.from("[SVM] "+story).toString("base64")}
@@ -63,7 +66,7 @@ await hooks.prompt({sessionID:"ses_new",prompt:fresh})
 assert.equal(calls.length,4)
 assert.equal(calls[3].args.at(-1),story)
 assert.equal(calls[3].args.at(-3),"ses_new")
-await check(fresh.text,"已提交 123456abcdef")
+await check(fresh.text,"已提交 123456abcdef","ses_new")
 await hooks.prompt({sessionID,prompt:{text:"分析附件",files:[pasted,first]}})
 assert.equal(calls.length,4)
 for (const [name, operation] of [["完成后关机","arm"],["取消关机","cancel"],["关机状态","status"]]) {
