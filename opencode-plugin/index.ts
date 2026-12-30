@@ -51,6 +51,8 @@ export default Plugin.define({
   async setup(ctx) {
     if (typeof createServer === "function") listenForReceipts()
     const pendingResults = new Map<string,string>()
+    // Only the same session's next image-only message may complete a missing frame.
+    const awaitingFrame = new Map<string,string>()
     await ctx.session.hook("prompt", async event => {
       pendingResults.delete(event.sessionID)
       const text = (event.prompt.text || "").trim()
@@ -58,6 +60,15 @@ export default Plugin.define({
       const selected = /^@SplitVideoMaker(?:\s|$)/i.test(text) ||
         event.prompt.skills?.some(skill => skill.id === "SplitVideoMaker")
       let q = text.replace(/^@SplitVideoMaker(?:\s+|$)/i, "")
+      const imageOnly = /^(?:\[Image\s+\d+\]\s*)*$/i.test(q) && files.some(file => {
+        const f = file as {uri?: string, mime?: string}
+        return f.mime?.startsWith("image/") || /^data:(?:image\/[^;,]+|application\/octet-stream);base64,/i.test(f.uri ?? "")
+      })
+      if (imageOnly && awaitingFrame.has(event.sessionID)) {
+        q = awaitingFrame.get(event.sessionID)!
+      } else if (!imageOnly) {
+        awaitingFrame.delete(event.sessionID)
+      }
       if (selected && (!q || q === "[SVM]")) {
         const scripts = new Set<string>()
         for (const file of files) {
@@ -108,10 +119,15 @@ export default Plugin.define({
             if (image && !image.equals(frame)) throw new Error("检测到多张不同的图片，请只保留一张首帧")
             image = frame
           }
-          if (!image) throw new Error("请附一张可读取的首帧图片")
+          if (!image) {
+            awaitingFrame.set(event.sessionID,q)
+            throw new Error("请附一张可读取的首帧图片；可在本会话单独发送图片，收到后将使用刚才的分镜提交任务。")
+          }
           if (!/^ses_[a-zA-Z0-9]+$/.test(event.sessionID)) throw new Error("缺少有效会话号")
           args.push("create", "--stdin-image", "--notify-session", event.sessionID, "--", create[1].trim())
         }
+        // Consume before launching: an uncertain result must not trigger a duplicate.
+        awaitingFrame.delete(event.sessionID)
         const pending = run("python", args, {cwd:root, windowsHide:true, timeout:image ? 60000 : 20000,
           env:{...process.env,PYTHONUTF8:"1"}})
         if (image) {

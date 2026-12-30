@@ -75,3 +75,25 @@ for (const [name, operation] of [["完成后关机","arm"],["取消关机","canc
   assert.deepEqual(calls.at(-1).args.slice(2),["power",operation,"--session",sessionID])
 }
 await check("[SVM_EVENT 012345abcdef power]\n这是本地视频任务通知。只转述下列结果及链接，不执行工具，不提交任务。\n60 秒后关机","60 秒后关机")
+
+// A missing frame can be supplied in the next image-only turn, once and in the same session.
+const before = calls.length
+const draft = {text:"[SVM] 第一镜2秒：湖面",files:[]}
+await hooks.prompt({sessionID:"ses_draft123",prompt:draft})
+await check(draft.text,"单独发送图片","ses_draft123")
+assert.equal(calls.length,before)
+await hooks.prompt({sessionID:"ses_other123",prompt:{text:"",files:[first]}})
+assert.equal(calls.length,before)
+const attachment = {text:"[Image 1]",files:[first]}
+await hooks.prompt({sessionID:"ses_draft123",prompt:attachment})
+assert.equal(attachment.text,"[Image 1]")
+assert.equal(calls.length,before+1)
+assert.equal(calls.at(-1).args.at(-1),"第一镜2秒：湖面")
+assert.equal(calls.at(-1).image.toString(),"frame")
+await check(attachment.text,"已提交 123456abcdef","ses_draft123")
+await hooks.prompt({sessionID:"ses_draft123",prompt:{text:"",files:[first]}})
+assert.equal(calls.length,before+1)
+await hooks.prompt({sessionID:"ses_cancel123",prompt:{text:"[SVM] 第一镜2秒：山",files:[]}})
+await hooks.prompt({sessionID:"ses_cancel123",prompt:{text:"先不用了",files:[]}})
+await hooks.prompt({sessionID:"ses_cancel123",prompt:{text:"",files:[first]}})
+assert.equal(calls.length,before+1)

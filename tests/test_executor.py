@@ -21,7 +21,10 @@ class Executor(unittest.TestCase):
             with patch('video.ROOT',root),patch('video.session_root',return_value=root),patch.dict(video.settings,{'model_port':0}),patch('video.api',return_value={'queue_running':[],'queue_pending':[]}) as api,patch('video.subprocess.run',side_effect=normalize),patch('video.launch',return_value='ok'),patch('video.rename') as rename:
                 self.assertEqual(video.dispatch('第一镜2秒：湖水',b'frame',sid='ses_test'),'ok')
                 api.assert_called_once_with('queue')
-                rename.assert_called_once_with('ses_test')
+                args=rename.call_args.args
+                self.assertEqual(args[0],'ses_test')
+                self.assertRegex(args[1],r'^[a-f0-9]{12}$')
+                self.assertTrue((root/args[1]/'storyboard.json').is_file())
 
     def test_paths(self):
         api=lambda _:dict(system=dict(argv=['--input-directory','input','--output-directory','render']))

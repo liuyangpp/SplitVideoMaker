@@ -128,9 +128,9 @@ def dispatch(q,pic=None,sid=None,wait=False):
     receipt=launch(d,sid,wait)
     if sid:
         try:
-            rename(sid)
+            rename(sid,d.name)
         except Exception:
-            receipt+='\n\n会话名称自动设置失败，任务已提交。可手动将会话重命名为 SVM-'+sid[4:16]+'。'
+            receipt+='\n\n会话名称自动设置失败，任务已提交。可手动将会话重命名为 SVM-'+d.name+'。'
     return receipt
 
 def main():

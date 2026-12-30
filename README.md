@@ -23,6 +23,8 @@ OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调�
 第二镜6秒：镜头向右平移，一只小船进入画面，传来划桨声。
 ```
 
+如果先发送了 `[SVM]` 分镜但忘记附图，按提示在同一会话单独发送一张首帧图片，即会使用刚才的分镜提交任务。等待期间发送其他文字会取消这次待补图请求；重新发送分镜可开始新的请求。插件重启后需重新发送分镜。
+
 精确原文推荐使用 JSON。prompt 内部的引号、空格、换行和时间表达均原样传递。台词直接写在 prompt 中。每镜的 duration 为秒数。
 
 ```text
@@ -38,7 +40,7 @@ OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调�
 
 将 opencode-plugin/index.ts 放到项目 .opencode/plugins/splitvideo-control/index.ts。将 opencode-plugin/opencode.json 的 providers.svm 合入项目 opencode.json，保留其他配置。插件在本机 127.0.0.1:18089 提供 OpenCode 回执接口。选择 svm/scheduler 后，插件直接处理 [SVM] 指令，回执服务只展示执行结果和后台通知。普通聊天切回日常使用的模型。使用 SVM Scheduler 时无需手动选择或调用 SplitVideoMaker skill，但必须保留 .opencode/skills/SplitVideoMaker 目录：插件需要调用其中的脚本。启动 ComfyUI 并确认 local.json 中的媒体 Python 可用即可新建任务。
 
-新任务成功提交后，当前 OpenCode 会话自动命名为 `SVM-` 加会话编号中 `ses_` 后的前 12 位，例如 `SVM-f37fa8e18cd4`。会话编号与视频任务号不同；查询、停止、续作和提交失败不会改名。改名失败不影响已提交任务，回执会提示手动改名。
+新任务成功提交后，当前 OpenCode 会话自动命名为 `SVM-` 加视频任务号，例如 `SVM-d31fb39c3cdc`，与回执中的任务号一致。查询、停止、续作和提交失败不会改名。同一会话提交新任务时，名称更新为新任务号。改名失败不影响已提交任务，回执会提示手动改名。
 
 恢复任务的标准指令为 `[SVM] 继续 任务号`，兼容旧称“续作”。恢复只读取已有工作流并连接 ComfyUI，不再探测聊天模型端口。
 
