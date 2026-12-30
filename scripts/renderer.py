@@ -4,6 +4,7 @@ from pathlib import Path
 from graph import build,digest
 from job_control import check_stop,Stopped,cancel_prompt,release_if_idle
 from svm_events import report,segment,result
+import power
 
 R=Path(__file__).resolve().parent
 def read(path):
@@ -138,9 +139,12 @@ def run(d,q,parts,api,sid=None):
     except Exception as e:
         msg='任务失败 '+d.name+' '+str(e)[:400]
         key='failed'
-    msg+='\n\n'+release_if_idle(api)
+    released=release_if_idle(api)
+    msg+='\n\n'+released
     status(msg)
-    report(d,key,msg if key!='failed' else '任务 '+d.name+' 失败，请查看 status.txt 和 render.log。',sid=sid,discover=not sid)
+    delivered=report(d,key,msg if key!='failed' else '任务 '+d.name+' 失败，请查看 status.txt 和 render.log。',sid=sid,discover=not sid)
+    if sid and key=='final':
+        power.finish(d,sid,api,delivered and released.startswith('已请求 ComfyUI 卸载'))
     return key
 
 def merge(d,parts):

@@ -65,6 +65,8 @@ with av.open('joining.mp4','w',options={'movflags':'+faststart'}) as out:
  out.mux(v.encode())
  out.mux(audio.encode())
 with av.open('joining.mp4') as src:
+ if count!=sum(part['frames'] for part in parts) or abs(src.duration-count*1e6/24)>2500:
+  raise ValueError('成片时长与分镜不一致')
  if sum(1 for f in src.decode(video=0))!=count:raise ValueError('帧数异常')
 with av.open('joining.mp4') as src:
  size=0

@@ -39,7 +39,7 @@ def context(q,pic):
                 d=json.loads(data)
                 if not d.get('text','').strip().endswith(q):continue
                 images=[f for f in d.get('files',[]) if f.get('mime','').startswith('image/')]
-                if pic and (len(images)!=1 or images[0].get('data')!=base64.b64encode(pic).decode()):continue
+                if pic and ({image.get('data') for image in images}!={base64.b64encode(pic).decode()}):continue
                 matches.append(sid)
         if len(matches)>1:
             active=[]

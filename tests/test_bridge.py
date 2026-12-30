@@ -13,7 +13,7 @@ class Bridge(unittest.TestCase):
         routed=bridge.skill_request([dict(role='user',content=parts)])
         content=routed[0]['content']
         with patch('bridge.model') as llm,patch('bridge.context',return_value='ses_sample'),patch('bridge.dispatch') as submit:
-            bridge.render(content[0]['text'][6:].strip(),content)
+            bridge.render(content[0]['text'][6:].strip(),content+[parts[2]])
             submit.assert_called_once_with(q,b'abc','ses_sample')
             llm.assert_not_called()
     def test_no_external_image_or_multiple(self):

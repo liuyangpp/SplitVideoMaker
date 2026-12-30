@@ -37,6 +37,7 @@ def render(q,content):
   if part.get('type') in ('image_url','input_image','image'):
    url=part.get('image_url',part.get('image',''))
    images.append(url.get('url','') if isinstance(url,dict) else url)
+ images=list(dict.fromkeys(images))
  if len(images)>1:raise ValueError('请只上传一张首帧图片')
  raw=None
  if images:

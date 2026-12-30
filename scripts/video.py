@@ -1,5 +1,6 @@
-import argparse,base64,json,os,re,sqlite3,subprocess,sys,urllib.request,uuid,msvcrt
+import argparse,base64,json,os,re,sqlite3,subprocess,sys,urllib.request,uuid,msvcrt,time,errno
 from pathlib import Path
+import power
 from job_control import request_stop
 from board import parse
 from graph import profile,digest
@@ -17,8 +18,9 @@ def attachment(sid):
     with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as c:
         row=c.execute("select data from session_message where session_id=? and type='user' order by seq desc limit 1",(sid,)).fetchone()
     pics=[f for f in (json.loads(row[0]).get('files',[]) if row else []) if f.get('mime','').startswith('image/')]
-    if len(pics)!=1 or not pics[0].get('data'):raise ValueError('该消息没有唯一可读取的图片，请提供本地图片路径')
-    return base64.b64decode(pics[0]['data'],validate=True)
+    frames={p.get('data') for p in pics}
+    if len(frames)!=1 or not all(frames):raise ValueError('该消息没有唯一可读取的图片，请提供本地图片路径')
+    return base64.b64decode(frames.pop(),validate=True)
 def folder(job,root=ROOT):
     if not re.fullmatch('[a-fA-F0-9]{12}',job):raise ValueError('无效任务号')
     d=root/job.lower()
@@ -31,11 +33,19 @@ def status(d):
     if (d/'final.mp4').is_file():print(d/'final.mp4')
 def locked(root=ROOT,blocking=False):
     f=(root/'.SplitVideoMaker.lock').open('a+b')
-    try:msvcrt.locking(f.fileno(),msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK,1)
-    except OSError:
-        f.close()
-        raise ValueError('已有分镜任务正在运行')
-    return f
+    # Windows LK_LOCK gives up after ten seconds, even for an accepted worker.
+    while True:
+        try:
+            msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+            return f
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES,errno.EAGAIN,errno.EDEADLK):
+                f.close()
+                raise
+            if not blocking:
+                f.close()
+                raise ValueError('已有分镜任务正在运行') from exc
+            time.sleep(1)
 def probe():
     port=int(settings.get('model_port',18088))
     if not 1<=port<=65535:raise ValueError('模型端口无效')
@@ -45,7 +55,7 @@ def probe():
     return models[0]['id']
 
 def work(d,sid=None):
-    with locked(d.parent,blocking=True):
+    with locked(d.parent,blocking=True), power.rendering(d,sid):
         if (d/'final.mp4').exists():return
         key=run(d,load(d,'request.json'),load(d,'storyboard.json'),api,sid)
         if key=='failed':raise RuntimeError((d/'status.txt').read_text(encoding='utf8'))
@@ -57,10 +67,30 @@ def launch(d,sid=None,wait=False):
         return (d/'status.txt').read_text(encoding='utf8')
     args=[sys.executable,'-B',str(Path(__file__).resolve()),'_worker',d.name]
     if sid:args.extend(['--notify-session',sid])
-    with (d/'render.log').open('ab') as log:
-        proc=subprocess.Popen(args,cwd=d,stdin=subprocess.DEVNULL,stdout=log,stderr=log,
-             env=dict(os.environ,PYTHONUTF8='1'),creationflags=subprocess.CREATE_NO_WINDOW|subprocess.CREATE_NEW_PROCESS_GROUP)
-    return f'任务 {d.name} 已提交，共 {len(load(d,"storyboard.json"))} 段。后台进程 {proc.pid}\n任务目录 {d}\n查询：[分镜视频] 进度 {d.name}'
+    try:
+        with (d/'render.log').open('ab') as log:
+            proc=subprocess.Popen(args,cwd=d,stdin=subprocess.DEVNULL,stdout=log,stderr=log,
+                 env=dict(os.environ,PYTHONUTF8='1'),creationflags=subprocess.CREATE_NO_WINDOW|subprocess.CREATE_NEW_PROCESS_GROUP)
+    except OSError as exc:
+        text=f'任务失败 {d.name} 后台进程启动失败：{exc}'
+        (d/'status.txt').write_text(text,encoding='utf8')
+        raise RuntimeError(text) from exc
+    return (f'任务 {d.name} 已提交，共 {len(load(d,"storyboard.json"))} 段。后台进程 {proc.pid}\n'
+            f'任务目录 {d}\n\n{commands(d.name)}')
+
+def commands(job):
+    return '\n'.join([
+        '可用聊天命令（每次发送一行）',
+        f'[分镜视频] 进度 {job}',
+        f'[分镜视频] 停止 {job}',
+        f'[分镜视频] 继续 {job}',
+        '别名：进度可写状态，停止可写取消，继续可写续作或恢复。',
+        '[分镜视频] 完成后关机',
+        '[分镜视频] 关机状态',
+        '[分镜视频] 取消关机',
+        '关机默认关闭，仅限本会话本次运行。成功后倒计时 60 秒，期间可取消。',
+        '新建任务：[分镜视频] 逐镜时长和原文（同一条消息附首帧）',
+    ])
 
 def dispatch(q,pic=None,sid=None,wait=False):
     root=session_root(sid) if sid else ROOT
@@ -123,7 +153,12 @@ def main():
     worker=sub.add_parser('_worker')
     worker.add_argument('job')
     worker.add_argument('--notify-session')
+    power_cmd=sub.add_parser('power')
+    power_cmd.add_argument('operation',choices=['arm','cancel','status'])
+    power_cmd.add_argument('--session',required=True)
     a=p.parse_args()
+    if a.action=='power':
+        return print(power.control(session_root(a.session),a.session,a.operation))
     if a.action=='check':
         if not Path(py).is_file():raise ValueError('缺少 ComfyUI Python')
         print('Model',probe())
@@ -138,8 +173,8 @@ def main():
         if a.action=='status':return status(d)
         if a.action=='_worker':
             try:return work(d,a.notify_session)
-            except ValueError as exc:
-                if (d/'status.txt').read_text(encoding='utf8')=='已提交':
+            except Exception as exc:
+                if not (d/'status.txt').read_text(encoding='utf8').startswith('任务失败'):
                     from svm_events import report
                     text='任务失败 '+d.name+' '+str(exc)
                     (d/'status.txt').write_text(text,encoding='utf8')

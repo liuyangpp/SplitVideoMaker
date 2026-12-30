@@ -35,6 +35,7 @@ def report(d,key,text,sid=None,discover=False):
         with urllib.request.build_opener(urllib.request.ProxyHandler({}),LocalOnly()).open(req,timeout=8) as res:
             res.read()
         (d/f'notified-{key}.txt').write_text('accepted',encoding='ascii')
+        return True
     except Exception as e:
         print('OpenCode notification unavailable:',str(e)[:160],flush=True)
 
