@@ -2,7 +2,7 @@ from pathlib import Path
 import os,sys,json,time,subprocess as sp,urllib.request as u,urllib.error,threading,uuid,http.server,socket,ctypes,re
 R=Path(__file__).resolve().parent
 from project import context,event_root
-from video import dispatch,probe,settings,ROOT
+from video import dispatch,settings,ROOT
 MODEL=int(settings.get("model_port",18088))
 def request(path,data=None,port=MODEL):
  return u.build_opener(u.ProxyHandler({})).open(u.Request(f'http://127.0.0.1:{port}/'+path,json.dumps(data).encode() if data!=None else None,{'Content-Type':'application/json'}),timeout=600)
@@ -63,20 +63,20 @@ def skill_request(messages):
  if '<skill_content name="SplitVideoMaker">' not in raw:return
  q=re.sub(r'<skill_content\b[^>]*>.*?</skill_content>','',raw,flags=re.S).strip()
  q=re.sub(r'^(?:/SplitVideoMaker|\$SplitVideoMaker|@SplitVideoMaker)\s*','',q).strip()
- if not q:return '请提供首帧、逐镜原文和时长，或发送 [分镜视频] 进度 加任务号。'
+ if not q:return '请提供首帧、逐镜原文和时长，或发送 [SVM] 进度 加任务号。'
  job=re.search(r'(?<![a-fA-F0-9])[a-fA-F0-9]{12}(?![a-fA-F0-9])',q)
  if re.fullmatch(r'(?:请|帮我)?(?:停止|取消|stop)\s*(?:任务)?\s*[a-f0-9]{12}',q,re.I):
-  q='[分镜视频] 停止 '+job[0]
+  q='[SVM] 停止 '+job[0]
  elif job and re.match('续作|继续|恢复',q):
-  q='[分镜视频] 继续 '+job[0]
+  q='[SVM] 继续 '+job[0]
  elif job and re.search('进度|状态|完成了吗|结束了吗',q) and not any(x.get('type') in ('image_url','input_image','image') for x in parts):
-  q='[分镜视频] 进度 '+job[0]
- elif not q.startswith('[分镜视频]'):
-  if q.startswith(('{','[')):q='[分镜视频] '+q
-  elif re.fullmatch(r'(?:重新)?合成\s*[0-9a-f]{12}',q):q='[分镜视频] '+q.removeprefix('重新')
+  q='[SVM] 进度 '+job[0]
+ elif not q.startswith('[SVM]'):
+  if q.startswith(('{','[')):q='[SVM] '+q
+  elif re.fullmatch(r'(?:重新)?合成\s*[0-9a-f]{12}',q):q='[SVM] '+q.removeprefix('重新')
   elif re.match(r'^(?:请|帮我|给我)?(?:制作|创建|生成|做|用.+生成|使用.+生成|总时长|第一镜|分镜|镜头|\d+\s*秒)',q) and not re.search(r'怎么|如何|只写|不要生成|仅写|提示词示例|[？?]$',q):
-   q='[分镜视频] '+q
-  else:return '分镜技能已加载。请发送 [分镜视频] 加描述，或 [分镜视频] 进度 加12位任务号。'
+   q='[SVM] '+q
+  else:return '分镜技能已加载。请发送 [SVM] 加描述，或 [SVM] 进度 加12位任务号。'
  return [dict(role='user',content=[dict(type='text',text=q)]+[x for x in parts if x.get('type')!='text'])]
 
 def progress_reply(messages):
@@ -86,10 +86,10 @@ def progress_reply(messages):
  if isinstance(q,list):q=''.join(x.get('text','') for x in q)
  q=q.strip().strip('、。?？\x60 ')
  prefix=r'(?:请|帮我|查询|查看|检查|获取|当前|视频|任务|进度|状态|[：:\s])*'
- cmd=prefix+r'[\[【]分镜视频[\]】]\s*(?:查询|查看)?(?:任务)?(?:进度|状态)'
+ cmd=prefix+r'[\[【]SVM[\]】]\s*(?:查询|查看)?(?:任务)?(?:进度|状态)'
  if not re.match(cmd,q):return
  match=re.fullmatch(cmd+r'[：:\s]*([a-fA-F0-9]{12})',q)
- if not match:return '请发送 [分镜视频] 进度 加空格和12位任务号。'
+ if not match:return '请发送 [SVM] 进度 加空格和12位任务号。'
  from project import session_root
  sid=context(q,None)
  d=(session_root(sid) if sid else ROOT)/match[1].lower()
@@ -144,8 +144,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if isinstance(q,list):q=''.join(x.get('text','') for x in q)
     q=q.strip()
     if re.fullmatch('(?:请|帮我|查看|查询|当前|本机|的|模型|信息|和|系统|内存|显存|资源|使用|情况|占用|状态|[？?，、。 ]){1,45}',q) and ('资源' in q or '显存' in q):return self.reply(d,stats(q))
-    if re.match(r'^\[分镜视频\]\s*\S',q):
-     try:text=render(q[6:].strip(),m['content'])
+    if re.match(r'^\[SVM\]\s*\S',q):
+     try:text=render(q.removeprefix('[SVM]').strip(),m['content'])
      except Exception as e:text='视频任务未完成：'+str(e)[:300]
      return self.reply(d,text)
   self.forward(d)
@@ -160,7 +160,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def main():
  port=int(settings.get('bridge_port',8080))
  if port==MODEL:raise ValueError('桥接和模型端口必须不同')
- print('Connected to',probe(),flush=True)
  with http.server.ThreadingHTTPServer(('127.0.0.1',port),Handler) as server:
   print('OpenCode bridge ready',port,flush=True)
   server.serve_forever()

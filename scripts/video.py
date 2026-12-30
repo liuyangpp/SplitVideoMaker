@@ -46,14 +46,6 @@ def locked(root=ROOT,blocking=False):
                 f.close()
                 raise ValueError('已有分镜任务正在运行') from exc
             time.sleep(1)
-def probe():
-    port=int(settings.get('model_port',18088))
-    if not 1<=port<=65535:raise ValueError('模型端口无效')
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f'http://127.0.0.1:{port}/v1/models',timeout=5) as resp:
-        models=json.load(resp)['data']
-    if not models:raise ValueError('本地模型未就绪')
-    return models[0]['id']
-
 def work(d,sid=None):
     with locked(d.parent,blocking=True), power.rendering(d,sid):
         if (d/'final.mp4').exists():return
@@ -81,15 +73,15 @@ def launch(d,sid=None,wait=False):
 def commands(job):
     return '\n'.join([
         '可用聊天命令（每次发送一行）',
-        f'[分镜视频] 进度 {job}',
-        f'[分镜视频] 停止 {job}',
-        f'[分镜视频] 继续 {job}',
+        f'[SVM] 进度 {job}',
+        f'[SVM] 停止 {job}',
+        f'[SVM] 继续 {job}',
         '别名：进度可写状态，停止可写取消，继续可写续作或恢复。',
-        '[分镜视频] 完成后关机',
-        '[分镜视频] 关机状态',
-        '[分镜视频] 取消关机',
+        '[SVM] 完成后关机',
+        '[SVM] 关机状态',
+        '[SVM] 取消关机',
         '关机默认关闭，仅限本会话本次运行。成功后倒计时 60 秒，期间可取消。',
-        '新建任务：[分镜视频] 逐镜时长和原文（同一条消息附首帧）',
+        '新建任务：[SVM] 逐镜时长和原文（同一条消息附首帧）',
     ])
 
 def dispatch(q,pic=None,sid=None,wait=False):
@@ -119,7 +111,6 @@ def dispatch(q,pic=None,sid=None,wait=False):
     if not pic or len(pic)>20*1024**2:raise ValueError('请附一张20MiB以内的首帧图片')
     parts=parse(q)
     spec=profile(settings)
-    spec['model']=probe()
     if any(api('queue').values()):raise ValueError('ComfyUI 正忙，请稍后再试')
     root.mkdir(parents=True,exist_ok=True)
     with locked(root):
@@ -161,7 +152,6 @@ def main():
         return print(power.control(session_root(a.session),a.session,a.operation))
     if a.action=='check':
         if not Path(py).is_file():raise ValueError('缺少 ComfyUI Python')
-        print('Model',probe())
         profile(settings)
         q=api('queue')
         print('ComfyUI running',len(q['queue_running']),'pending',len(q['queue_pending']))
@@ -185,7 +175,7 @@ def main():
         if not all((d/f'{i}.mp4').is_file() for i in range(len(parts))):raise ValueError('分段尚未生成完毕')
         with locked():print(merge(d,parts))
         return
-    q=a.prompt.strip().removeprefix('[分镜视频]').strip()
+    q=a.prompt.strip().removeprefix('[SVM]').strip()
     if not q or re.match('^(进度|合成|状态|查询|停止|取消|stop)',q):raise ValueError('请提供生成描述')
 
     pic=None

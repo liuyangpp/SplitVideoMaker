@@ -36,9 +36,9 @@ class Power(unittest.TestCase):
         import video
         menu = video.commands(self.d.name)
         for action in ["进度", "停止", "继续"]:
-            self.assertIn(f"[分镜视频] {action} {self.d.name}", menu)
+            self.assertIn(f"[SVM] {action} {self.d.name}", menu)
         for action in ["完成后关机", "取消关机", "关机状态"]:
-            self.assertIn(f"[分镜视频] {action}", menu)
+            self.assertIn(f"[SVM] {action}", menu)
         for alias in ["状态", "取消", "续作", "恢复"]:
             self.assertIn(alias, menu)
 

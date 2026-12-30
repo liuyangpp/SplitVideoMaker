@@ -8,10 +8,20 @@ from graph import profile
 
 class Executor(unittest.TestCase):
     def test_no_image_no_service_use(self):
-        with patch('video.probe') as probe,patch('video.api') as api:
+        with patch('video.urllib.request.build_opener') as probe,patch('video.api') as api:
             with self.assertRaises(ValueError):video.dispatch('第一镜2秒：湖水')
             probe.assert_not_called()
             api.assert_not_called()
+    def test_create_with_unavailable_chat_port(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def normalize(args,cwd,**kwargs):
+                (cwd/'reference.png').write_bytes(b'frame')
+                return Mock(returncode=0)
+            with patch('video.ROOT',root),patch('video.session_root',return_value=root),patch.dict(video.settings,{'model_port':0}),patch('video.api',return_value={'queue_running':[],'queue_pending':[]}) as api,patch('video.subprocess.run',side_effect=normalize),patch('video.launch',return_value='ok'):
+                self.assertEqual(video.dispatch('第一镜2秒：湖水',b'frame',sid='ses_test'),'ok')
+                api.assert_called_once_with('queue')
+
     def test_paths(self):
         api=lambda _:dict(system=dict(argv=['--input-directory','input','--output-directory','render']))
         with patch.dict(renderer.settings,{'output':'jobs'},clear=True):
@@ -65,7 +75,7 @@ class Executor(unittest.TestCase):
             (d/'profile.json').write_text('{}')
             for name in ['继续','续作','恢复']:
                 (d/'stop.request').touch()
-                with patch('video.session_root',return_value=d.parent),patch('video.probe') as probe,patch('video.api',return_value={}),patch('video.launch',return_value='ok') as launch:
+                with patch('video.session_root',return_value=d.parent),patch('video.urllib.request.build_opener') as probe,patch('video.api',return_value={}),patch('video.launch',return_value='ok') as launch:
                     self.assertEqual(video.dispatch(name+' '+d.name,sid='ses_test'),'ok')
                     probe.assert_not_called()
                     launch.assert_called_once_with(d,'ses_test')

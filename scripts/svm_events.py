@@ -8,7 +8,7 @@ def origin(d):
     with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True,timeout=3) as c:
         rows=c.execute("""SELECT DISTINCT session_id FROM session_part
             WHERE time_created>=? AND type='text' AND instr(data,?)>0 LIMIT 2""",
-            (int((d.stat().st_ctime-30)*1000),'[分镜视频] 进度 '+d.name)).fetchall()
+            (int((d.stat().st_ctime-30)*1000),'[SVM] 进度 '+d.name)).fetchall()
     return rows[0][0] if len(rows)==1 else None
 
 def report(d,key,text,sid=None,discover=False):

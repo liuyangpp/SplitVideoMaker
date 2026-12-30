@@ -1,6 +1,6 @@
 # SplitVideoMaker
 
-OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调度器负责验证、顺序提交、续帧、保留原声、合并和回报。普通对话走本机模型，视频指令不请求模型润色。程序不启动、切换、卸载聊天模型或关闭 ComfyUI。无云端调用、独立 TTS 或外部音轨依赖。
+OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调度器负责验证、顺序提交、续帧、保留原声、合并和回报。在 OpenCode 选择 SVM Scheduler 即可直接调度，视频生成由 ComfyUI 执行。程序不启动、切换、卸载聊天模型或关闭 ComfyUI。无云端调用、独立 TTS 或外部音轨依赖。
 
 **首次安装请先完成[环境配置](#安装与配置)**。已安装的用户可以直接[提交分镜](#一次上手)、[查看进度或续作](#任务操作)，或[更新已有安装](#更新已有安装)。
 
@@ -13,10 +13,12 @@ OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调�
 
 ## 一次上手
 
-在项目中打开 OpenCode，选择接入本地桥接的支持图片输入的模型。在同一条消息附加一张图片，再发送以下内容。
+在 Windows 项目根目录双击 start-svm.bat 可直接进入新的 SVM 会话。安装时把仓库根目录的 start-svm.bat 复制到 OpenCode 项目根目录，启动器通过本机 OpenCode API 选择 svm/scheduler。
+
+在项目中打开 OpenCode，选择 SVM Scheduler（svm/scheduler）。在同一条消息附加一张图片，再发送以下内容。
 
 ```text
-[分镜视频]
+[SVM]
 第一镜4秒：清晨的湖面，镜头缓慢前推。风吹过芦苇。旁白：“早上好。”
 第二镜6秒：镜头向右平移，一只小船进入画面，传来划桨声。
 ```
@@ -24,7 +26,7 @@ OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调�
 精确原文推荐使用 JSON。prompt 内部的引号、空格、换行和时间表达均原样传递。台词直接写在 prompt 中。每镜的 duration 为秒数。
 
 ```text
-[分镜视频] {"shots":[{"scene_id":1,"duration":3,"prompt":"远景，水面泛起波纹。"},{"scene_id":2,"duration":5,"prompt":"镜头拉远。旁白：“出发吧。”"}]}
+[SVM] {"shots":[{"scene_id":1,"duration":3,"prompt":"远景，水面泛起波纹。"},{"scene_id":2,"duration":5,"prompt":"镜头拉远。旁白：“出发吧。”"}]}
 ```
 
 - 输入可用 PNG、JPEG、WebP 静态图，单张最多 20 MiB、4000 万像素，宽高比约 1:3 至 3:1。校正方向，白底处理透明区域，按约 40 万像素和 32 倍数缩放。
@@ -32,29 +34,19 @@ OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调�
 - 每秒 24 帧，按最近帧取整，单镜至少两帧，单任务最多 600 秒。超过 60 秒的单镜按工作流上限均分，沿用同一镜号和原文。60 秒是逻辑上限，显存不足时请主动缩短每镜。
 - 首镜使用上传首帧，后续镜头使用前一段有效尾帧。H3 会向上对齐采样帧数。成片裁去多余帧和跨镜重复帧，起始四帧做过渡，音频同步裁切。H3 原生生成对白和环境音，语言、台词逐字准确性、人物一致性与口型均取决于生成模型。不会自动补写或补配音。短镜请为台词留出首尾余量。建议直接写“旁白”并用引号标注台词，过长的说话方式说明有时会被模型念出来。
 
-## 直连模型的任务控制
+## OpenCode 调度器
 
-如果本地模型直接监听 8080，OpenCode 保持连接该模型。在本地 local.json 设置 model_port 为 8080。无需运行 bridge.py。将 opencode-plugin/index.ts 安装在项目的 .opencode/plugins/splitvideo-control/index.ts 下。仅安装受信任的本机插件。该插件使用 OpenCode V2 的 prompt 钩子处理已有任务的控制命令，通过固定参数运行 Python，不依赖模型理解目录。适用于 Windows 和项目级技能，已验证 OpenCode 2.7.0。新建任务仍需使用技能工具或 CLI。
+将 opencode-plugin/index.ts 放到项目 .opencode/plugins/splitvideo-control/index.ts。将 opencode-plugin/opencode.json 的 providers.svm 合入项目 opencode.json，保留其他配置。插件在本机 127.0.0.1:18089 提供 OpenCode 回执接口。选择 svm/scheduler 后，插件直接处理 [SVM] 指令，回执服务只展示执行结果和后台通知。普通聊天切回日常使用的模型。使用 SVM Scheduler 时无需手动选择或调用 SplitVideoMaker skill，但必须保留 .opencode/skills/SplitVideoMaker 目录：插件需要调用其中的脚本。启动 ComfyUI 并确认 local.json 中的媒体 Python 可用即可新建任务。
 
-```powershell
-$plugin = '.opencode/plugins/splitvideo-control'
-New-Item -ItemType Directory -Force $plugin | Out-Null
-Copy-Item .opencode/skills/SplitVideoMaker/opencode-plugin/index.ts "$plugin/index.ts"
-```
-
-插件仅匹配完整的文字控制指令。不要附图。任务号与 OpenCode 会话号不同，无需添加 ses_。对 local 提供商，插件在控制指令响应中展示程序结果，避免模型改写。普通聊天照常使用直接连接。
-
-## 任务操作
-
-恢复任务的标准指令为 `[分镜视频] 继续 任务号`，兼容旧称“续作”。恢复只读取已有工作流并连接 ComfyUI，不再探测聊天模型端口。
+恢复任务的标准指令为 `[SVM] 继续 任务号`，兼容旧称“续作”。恢复只读取已有工作流并连接 ComfyUI，不再探测聊天模型端口。
 
 将下列示例中的编号换成回执里的 12 位任务号。每条单独发送。
 
 ```text
-[分镜视频] 进度 0123456789ab
-[分镜视频] 停止 0123456789ab
-[分镜视频] 继续 0123456789ab
-[分镜视频] 合成 0123456789ab
+[SVM] 进度 0123456789ab
+[SVM] 停止 0123456789ab
+[SVM] 继续 0123456789ab
+[SVM] 合成 0123456789ab
 ```
 
 运行时每段完成会回报段数、镜号和累计时长。最后一段完成后需要合成校验，最终通知含本地链接和完整路径。手机不能直接访问电脑的 file 链接。OpenCode V2 通知依赖本机服务和会话记录，服务离线时查看 status.txt 和 progress.log。每个项目仅允许一个执行器持锁。停止只针对本任务的 prompt_id 和输出标记。已经进入最终编码时可能先完成编码。
@@ -65,7 +57,7 @@ Copy-Item .opencode/skills/SplitVideoMaker/opencode-plugin/index.ts "$plugin/ind
 
 ### 1. 项目
 
-Windows、Python 3.11+、OpenCode V2、已启动的本机 OpenAI 兼容服务与 ComfyUI。将本版本放在项目的 .opencode/skills/SplitVideoMaker，保留脚本目录结构。先在希望保存视频的项目根目录打开 PowerShell。已有安装时请跳至[更新已有安装](#更新已有安装)。
+Windows、Python 3.11+、OpenCode V2、已启动的 ComfyUI 和具备 PyAV、Pillow、NumPy 的媒体 Python。将本版本放在项目的 .opencode/skills/SplitVideoMaker，保留脚本目录结构。先在希望保存视频的项目根目录打开 PowerShell。已有安装时请跳至[更新已有安装](#更新已有安装)。
 
 ```powershell
 git clone https://github.com/liuyangpp/SplitVideoMaker.git .opencode/skills/SplitVideoMaker
@@ -91,7 +83,11 @@ $py = $cfg.python
 # 仅在缺少依赖时运行下一行
 # & $py -m pip install av numpy Pillow
 
-# 应看到模型列表、ComfyUI 队列和模型名称
+# 检查 ComfyUI 和工作流
+Invoke-RestMethod 'http://127.0.0.1:8188/queue'
+python -B $video check
+
+# 以下为可选的旧版聊天桥接配置
 Invoke-RestMethod "http://127.0.0.1:$($cfg.model_port)/v1/models"
 Invoke-RestMethod 'http://127.0.0.1:8188/queue'
 python -B $video check
@@ -167,7 +163,7 @@ SplitVideoMaker/0123456789ab/
 
 任务在当前项目的 SplitVideoMaker/任务号 下。会话按本机 OpenCode 记录识别，没有会话时使用技能安装项目。任务目录包含 request.json、storyboard.json、profile.json、首帧、分段图与视频、工作流请求、校验摘要、进度、通知、日志和 final.mp4。ComfyUI 服务交接时需要临时输入图和输出 MP4，正常取回后清理。旧任务留在原目录。不要公开提交素材、local.json、会话信息或任务日志。
 
-- 无回执时检查模型、桥接、8188 端口和附件是否在同一条消息。缺图或格式冲突会拒绝提交。
+- 无回执时检查调度器 18089、ComfyUI 8188 端口和附件是否在同一条消息。缺图或格式冲突会拒绝提交。
 - 卡在渲染时检查任务目录的 render.log 和对应镜号 JSON 中的 id。先检查 /queue 与 /history，再决定是否续作。
 - 没有音轨时检查音频 VAE 和 CreateVideo 的 audio 连接。缺失、异常或完全静音的音轨不会作为有声成片通过校验。
 - 查询不调用模型。原生工具模式也可通过脚本使用当前会话附件，必须传实际会话号，禁止猜测。
@@ -196,6 +192,8 @@ python -B "$skill/scripts/video.py" check
 python -B "$skill/scripts/bridge.py"
 ```
 
+升级后，将新版 opencode-plugin/index.ts 复制到项目 .opencode/plugins/splitvideo-control/index.ts，并按上文合并 SVM provider 配置，然后重启 OpenCode。命令前缀已从 `[分镜视频]` 改为 `[SVM]`，旧前缀不再识别。请保留 skill 目录及其中脚本，无需在 SVM Scheduler 会话中手动调用 skill。
+
 从旧版升级时，请保留自己的 `local.json` 并对照 `local.example.json` 补齐端口。旧版的 `output` 不再决定新任务位置。旧任务不自动迁移。新版需要首帧和有声工作流，不用旧版 TTS 补声。
 
 **发布注意事项**　仓库只提供配置模板和通用工作流。技能自己的忽略规则不影响外层项目。若外层项目也使用 Git，请把 `/SplitVideoMaker/` 加到外层项目的 `.gitignore`，并检查是否已有跟踪文件，避免提交生成素材、提示词和会话记录。
@@ -206,11 +204,11 @@ python -B "$skill/scripts/bridge.py"
 
 新建和续作的回执会带上本次任务的命令清单。发送时每条命令单独占一条消息。
 
-- [分镜视频] 进度 0123456789ab（也可用状态）
-- [分镜视频] 停止 0123456789ab（也可用取消）
-- [分镜视频] 继续 0123456789ab（也可用续作、恢复）
-- [分镜视频] 完成后关机
-- [分镜视频] 关机状态
-- [分镜视频] 取消关机
+- [SVM] 进度 0123456789ab（也可用状态）
+- [SVM] 停止 0123456789ab（也可用取消）
+- [SVM] 继续 0123456789ab（也可用续作、恢复）
+- [SVM] 完成后关机
+- [SVM] 关机状态
+- [SVM] 取消关机
 
 前三条使用回执中的任务号。关机默认关闭，仅对当前会话正在执行的这一次任务有效，续作需重新设置。成片通过帧数、时长、音轨检查，ComfyUI 接受空闲释放请求，OpenCode 接受完成和倒计时通知后，后台计时 60 秒。倒计时中可取消，任务失败、停止、队列变忙或检查异常时跳过关机。Windows 关机请求不强制关闭应用，未保存的文件可能阻止关机。

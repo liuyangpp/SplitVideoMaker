@@ -14,8 +14,8 @@ async function check(text, expected){
  await hooks["http.response"](r)
  assert.ok((await r.response.text()).includes(expected||"normal"))
 }
-await check("@SplitVideoMaker [分镜视频] 山间日出\n"+read("../SKILL.md"))
-await check("[分镜视频] 进度 012345abcdef\n[SVM_RESULT] 已执行。仅原样展示以下结果，不再调用工具。\n查询成功","查询成功")
+await check("@SplitVideoMaker [SVM] 山间日出\n"+read("../SKILL.md"))
+await check("[SVM] 进度 012345abcdef\n[SVM_RESULT] 已执行。仅原样展示以下结果，不再调用工具。\n查询成功","查询成功")
 await check("[SVM_EVENT 012345abcdef final]\r\n这是本地视频任务通知。只转述下列结果及链接，不执行工具，不提交任务。\r\n已完成","已完成")
 await check("说明 [SVM_RESULT] 示例\n普通文字")
 
@@ -31,7 +31,7 @@ function mockRun(cmd,args) {
 const plugin = Function("run","join",source)(mockRun,join)
 await plugin.setup({location:{directory:"E:/Agent-workspace"},session:{hook:(k,f)=>hooks[k]=f}})
 const first = {mime:"image/jpeg",data:Buffer.from("frame").toString("base64")}
-const prompt = {text:"@SplitVideoMaker [分镜视频] 分镜 1（0-10 秒）\r\n山间日出",files:[first],skills:[{}]}
+const prompt = {text:"@SplitVideoMaker [SVM] 分镜 1（0-10 秒）\r\n山间日出",files:[first],skills:[{}]}
 const sessionID="ses_test123"
 await hooks.prompt({sessionID,prompt})
 assert.equal(calls.length,1)
@@ -40,24 +40,24 @@ assert.deepEqual(calls[0].args.slice(2),["create","--stdin-image","--notify-sess
 assert.equal(calls[0].image.toString(),"frame")
 assert.deepEqual(prompt.skills,[])
 await check(prompt.text,"已提交 123456abcdef")
-const duplicate = {text:"[分镜视频] 第一镜2秒：山",files:[{uri:"data:image/jpeg;base64,"+first.data},{uri:"data:image/jpeg;base64,"+first.data,mention:{start:0,end:1}}]}
+const duplicate = {text:"[SVM] 第一镜2秒：山",files:[{uri:"data:image/jpeg;base64,"+first.data},{uri:"data:image/jpeg;base64,"+first.data,mention:{start:0,end:1}}]}
 await hooks.prompt({sessionID,prompt:duplicate})
 assert.equal(calls.length,2)
 assert.equal(calls[1].image.toString(),"frame")
-const different = {text:"[分镜视频] 第一镜2秒：山",files:[first,{...first,data:"YWJj"}]}
+const different = {text:"[SVM] 第一镜2秒：山",files:[first,{...first,data:"YWJj"}]}
 await hooks.prompt({sessionID,prompt:different})
 assert.match(different.text,/多张不同/)
 await hooks.prompt({sessionID,prompt:{text:"讨论分镜",files:[first]}})
 assert.equal(calls.length,2)
-await hooks.prompt({sessionID,prompt:{text:"[分镜视频] 进度 012345abcdef"}})
+await hooks.prompt({sessionID,prompt:{text:"[SVM] 进度 012345abcdef"}})
 assert.deepEqual(calls[2].args.slice(2),["status","012345abcdef"])
 
-const missing = {text:"[分镜视频] 第一镜2秒：湖面",files:[]}
+const missing = {text:"[SVM] 第一镜2秒：湖面",files:[]}
 await hooks.prompt({sessionID,prompt:missing})
 assert.match(missing.text,/请附一张可读取/)
 assert.equal(calls.length,3)
 const story = "分镜 1（0-2 秒）\n湖面涟漪。".padEnd(2400,"水")
-const pasted = {name:"Pasted Text",uri:"data:text/plain;base64,"+Buffer.from("[分镜视频] "+story).toString("base64")}
+const pasted = {name:"Pasted Text",uri:"data:text/plain;base64,"+Buffer.from("[SVM] "+story).toString("base64")}
 const fresh = {text:"@SplitVideoMaker",skills:[{id:"SplitVideoMaker"}],files:[pasted,first]}
 await hooks.prompt({sessionID:"ses_new",prompt:fresh})
 assert.equal(calls.length,4)
@@ -67,7 +67,7 @@ await check(fresh.text,"已提交 123456abcdef")
 await hooks.prompt({sessionID,prompt:{text:"分析附件",files:[pasted,first]}})
 assert.equal(calls.length,4)
 for (const [name, operation] of [["完成后关机","arm"],["取消关机","cancel"],["关机状态","status"]]) {
-  const msg = {text:"[分镜视频] "+name,files:[]}
+  const msg = {text:"[SVM] "+name,files:[]}
   await hooks.prompt({sessionID,prompt:msg})
   assert.deepEqual(calls.at(-1).args.slice(2),["power",operation,"--session",sessionID])
 }

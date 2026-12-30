@@ -1,0 +1,31 @@
+{
+  "providers": {
+    "svm": {
+      "name": "SVM",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:18089/v1"
+      },
+      "models": {
+        "scheduler": {
+          "name": "SVM Scheduler",
+          "modelID": "scheduler",
+          "limit": {
+            "context": 65536,
+            "output": 8192
+          },
+          "capabilities": {
+            "tools": false,
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

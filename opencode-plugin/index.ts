@@ -1,7 +1,47 @@
+import { createServer } from "node:http"
 import { Plugin } from "@opencode/plugin"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { join } from "node:path"
+
+const envelope = /(?:^|\n)(?:\[SVM_RESULT\] 已执行。仅原样展示以下结果，不再调用工具。|\[SVM_EVENT [a-f0-9]{12} (?:part\d+|final|failed|stopped|power|powererror)\]\r?\n这是本地视频任务通知。只转述下列结果及链接，不执行工具，不提交任务。)\r?\n([\s\S]+)$/
+
+// OpenCode requires a provider even for already executed prompt hooks.
+function listenForReceipts() {
+  const server = createServer(async (req, res) => {
+    if (req.headers.origin || req.headers.host !== "127.0.0.1:18089") return res.writeHead(403).end()
+    if (req.url === "/v1/models") return res.end(JSON.stringify({object:"list",data:[{id:"scheduler",object:"model"}]}))
+    if (req.method !== "POST" || req.url !== "/v1/chat/completions") return res.writeHead(404).end()
+    try {
+      const chunks = []
+      let size = 0
+      for await (const chunk of req) {
+        size += chunk.length
+        if (size > 64000000) return res.writeHead(413).end()
+        chunks.push(chunk)
+      }
+      const request = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+      const last = request.messages.findLast(m => m.role === "user")
+      const parts = Array.isArray(last?.content) ? last.content : [{text:last?.content}]
+      const text = parts.map(p => envelope.exec(p.text ?? "")?.[1].trim()).find(Boolean)
+        || "请在同一条消息附首帧并输入 [SVM] 第一镜2秒：湖面泛起涟漪。普通聊天请切换聊天模型。"
+      const base = {id:"chatcmpl-svm",model:"scheduler",created:Math.floor(Date.now()/1000)}
+      const message = {role:"assistant",content:text}
+      if (!request.stream) {
+        res.writeHead(200,{"Content-Type":"application/json"})
+        return res.end(JSON.stringify({...base,object:"chat.completion",choices:[{index:0,message,finish_reason:"stop"}]}))
+      }
+      const chunk = (delta,finish_reason) => "data: "+JSON.stringify({...base,object:"chat.completion.chunk",choices:[{index:0,delta,finish_reason}]})+"\n\n"
+      res.writeHead(200,{"Content-Type":"text/event-stream"})
+      res.end(chunk(message,null)+chunk({},"stop")+"data: [DONE]\n\n")
+    } catch {
+      res.writeHead(400).end()
+    }
+  })
+  server.on("error", error => console.error("SVM scheduler",error.message))
+  server.listen(18089,"127.0.0.1")
+  server.unref()
+}
 
 const run = promisify(execFile)
 const actions = { "继续":"resume", "续作":"resume", "恢复":"resume", "进度":"status", "状态":"status", "停止":"stop", "取消":"stop" }
@@ -9,13 +49,14 @@ const actions = { "继续":"resume", "续作":"resume", "恢复":"resume", "进�
 export default Plugin.define({
   id: "splitvideo-control",
   async setup(ctx) {
+    if (typeof createServer === "function") listenForReceipts()
     await ctx.session.hook("prompt", async event => {
       const text = (event.prompt.text || "").trim()
       const files = event.prompt.files ?? []
       const selected = /^@SplitVideoMaker(?:\s|$)/i.test(text) ||
         event.prompt.skills?.some(skill => skill.id === "SplitVideoMaker")
       let q = text.replace(/^@SplitVideoMaker(?:\s+|$)/i, "")
-      if (selected && (!q || q === "[分镜视频]")) {
+      if (selected && (!q || q === "[SVM]")) {
         const scripts = new Set<string>()
         for (const file of files) {
           const input = file as {uri?: string, mime?: string, data?: string}
@@ -24,18 +65,18 @@ export default Plugin.define({
           if (data) scripts.add(Buffer.from(data, "base64").toString("utf8").trim())
         }
         if (scripts.size > 1) {
-          event.prompt.text = "[分镜视频]\n[SVM_RESULT] 已执行。仅原样展示以下结果，不再调用工具。\n请只附一份分镜稿。"
+          event.prompt.text = "[SVM]\n[SVM_RESULT] 已执行。仅原样展示以下结果，不再调用工具。\n请只附一份分镜稿。"
           event.prompt.skills = []
           return
         }
         const [script] = scripts
-        if (script && (script.startsWith("[分镜视频]") || q)) {
-          q = script.startsWith("[分镜视频]") ? script : q + " " + script
+        if (script && (script.startsWith("[SVM]") || q)) {
+          q = script.startsWith("[SVM]") ? script : q + " " + script
         }
       }
-      const power = /^\[分镜视频\]\s*(完成后关机|取消关机|关机状态)$/.exec(text.replace(/^@SplitVideoMaker\s+/i, ""))
-      const command = /^\[分镜视频\]\s*(继续|续作|恢复|进度|状态|停止|取消)\s*(?:任务)?\s*([a-f0-9]{12})$/i.exec(q)
-      const create = /^\[分镜视频\]\s*([\s\S]+)$/.exec(q)
+      const power = /^\[SVM\]\s*(完成后关机|取消关机|关机状态)$/.exec(text.replace(/^@SplitVideoMaker\s+/i, ""))
+      const command = /^\[SVM\]\s*(继续|续作|恢复|进度|状态|停止|取消)\s*(?:任务)?\s*([a-f0-9]{12})$/i.exec(q)
+      const create = /^\[SVM\]\s*([\s\S]+)$/.exec(q)
       if (command && files.length) return
       if (!command && !create) return
 
@@ -92,7 +133,6 @@ export default Plugin.define({
     await ctx.session.hook("context", event => {
       replies.delete(event.sessionID)
       // Skill documentation mentions both markers. Match only complete envelopes.
-      const envelope = /(?:^|\n)(?:\[SVM_RESULT\] 已执行。仅原样展示以下结果，不再调用工具。|\[SVM_EVENT [a-f0-9]{12} (?:part\d+|final|failed|stopped|power|powererror)\]\r?\n这是本地视频任务通知。只转述下列结果及链接，不执行工具，不提交任务。)\r?\n([\s\S]+)$/
       let body = ""
       JSON.stringify(event.messages.at(-1) ?? {}, (_, value) => {
         if (typeof value === "string" && !body) body = envelope.exec(value)?.[1].trim() ?? ""
