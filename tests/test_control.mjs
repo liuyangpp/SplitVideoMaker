@@ -97,3 +97,59 @@ await hooks.prompt({sessionID:"ses_cancel123",prompt:{text:"[SVM] 第一镜2秒�
 await hooks.prompt({sessionID:"ses_cancel123",prompt:{text:"先不用了",files:[]}})
 await hooks.prompt({sessionID:"ses_cancel123",prompt:{text:"",files:[first]}})
 assert.equal(calls.length,before+1)
+
+// Guided mode accepts a bare marker, then text, then an image in the same session.
+const guidedStart = calls.length
+const guided = "ses_guided123"
+await hooks.prompt({sessionID:guided,prompt:{text:"[SVM]",files:[]}})
+await check("[SVM]","请发送分镜提示词",guided)
+assert.equal(calls.length,guidedStart)
+await hooks.prompt({sessionID:guided,prompt:{text:"",files:[first]}})
+await check("","请先发送分镜提示词",guided)
+assert.equal(calls.length,guidedStart)
+await hooks.prompt({sessionID:"ses_else123",prompt:{text:"第一镜2秒：其他",files:[]}})
+assert.equal(calls.length,guidedStart)
+const guidedText="第一镜2秒：湖面\n第二镜3秒：远山"
+await hooks.prompt({sessionID:guided,prompt:{text:guidedText,files:[]}})
+await check(guidedText,"单独发送图片",guided)
+assert.equal(calls.length,guidedStart)
+await hooks.prompt({sessionID:guided,prompt:{text:"",files:[first]}})
+assert.equal(calls.length,guidedStart+1)
+assert.equal(calls.at(-1).args.at(-1),guidedText)
+assert.equal(calls.at(-1).image.toString(),"frame")
+await check("","已提交 123456abcdef",guided)
+await hooks.prompt({sessionID:guided,prompt:{text:"",files:[first]}})
+assert.equal(calls.length,guidedStart+1)
+await hooks.prompt({sessionID:guided,prompt:{text:"[SVM]",files:[]}})
+await hooks.prompt({sessionID:guided,prompt:{text:"[SVM] 取消输入",files:[]}})
+await check("[SVM] 取消输入","已取消",guided)
+await hooks.prompt({sessionID:guided,prompt:{text:"第一镜2秒：不应提交",files:[]}})
+assert.equal(calls.length,guidedStart+1)
+await hooks.prompt({sessionID:guided,prompt:{text:"[SVM]",files:[]}})
+await hooks.prompt({sessionID:guided,prompt:{text:"第一镜2秒：云",files:[first]}})
+assert.equal(calls.length,guidedStart+2)
+assert.equal(calls.at(-1).args.at(-1),"第一镜2秒：云")
+
+// Cancellation works while waiting for an image, and the frame cannot submit later.
+await hooks.prompt({sessionID:guided,prompt:{text:"[SVM]",files:[]}})
+await hooks.prompt({sessionID:guided,prompt:{text:"第一镜2秒：风",files:[]}})
+await hooks.prompt({sessionID:guided,prompt:{text:"[SVM] 取消输入",files:[]}})
+await check("[SVM] 取消输入","已取消",guided)
+await hooks.prompt({sessionID:guided,prompt:{text:"",files:[first]}})
+assert.equal(calls.length,guidedStart+2)
+// The scheduler provider receives the same guided response through the context envelope.
+await hooks.prompt({sessionID:guided,prompt:{text:"[SVM]",files:[]}})
+const schedulerContext={sessionID:guided,messages:[],tools:{shell:{}},model:{providerID:"svm"},options:{},system:[]}
+hooks.context(schedulerContext)
+assert.ok(JSON.stringify(schedulerContext.messages).includes("请发送分镜提示词"))
+assert.equal("shell" in schedulerContext.tools,false)
+
+// Pasted long story text may be represented as an attachment by OpenCode.
+const pastedSession="ses_pasted123"
+await hooks.prompt({sessionID:pastedSession,prompt:{text:"[SVM]",files:[]}})
+const attachedStory={uri:"data:text/plain;base64,"+Buffer.from(guidedText).toString("base64")}
+await hooks.prompt({sessionID:pastedSession,prompt:{text:"",files:[attachedStory]}})
+await check("","单独发送图片",pastedSession)
+await hooks.prompt({sessionID:pastedSession,prompt:{text:"",files:[first]}})
+assert.equal(calls.length,guidedStart+3)
+assert.equal(calls.at(-1).args.at(-1),guidedText)

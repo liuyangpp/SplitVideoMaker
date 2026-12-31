@@ -53,6 +53,7 @@ export default Plugin.define({
     const pendingResults = new Map<string,string>()
     // Only the same session's next image-only message may complete a missing frame.
     const awaitingFrame = new Map<string,string>()
+    const awaitingStory = new Set<string>()
     await ctx.session.hook("prompt", async event => {
       pendingResults.delete(event.sessionID)
       const text = (event.prompt.text || "").trim()
@@ -64,6 +65,49 @@ export default Plugin.define({
         const f = file as {uri?: string, mime?: string}
         return f.mime?.startsWith("image/") || /^data:(?:image\/[^;,]+|application\/octet-stream);base64,/i.test(f.uri ?? "")
       })
+      // OpenCode may convert long pasted text into a text attachment.
+      if (awaitingStory.has(event.sessionID) && (!q || /^(?:\[Image\s+\d+\]\s*)*$/i.test(q))) {
+        const pasted = new Set<string>()
+        for (const file of files) {
+          const input = file as {uri?: string, mime?: string, data?: string}
+          const match = /^data:text\/plain(?:;charset=utf-8)?;base64,/i.exec(input.uri ?? "")
+          const data = match ? input.uri!.slice(match[0].length) : input.mime === "text/plain" ? input.data : undefined
+          if (data) pasted.add(Buffer.from(data, "base64").toString("utf8").trim())
+        }
+        if (pasted.size > 1) {
+          pendingResults.set(event.sessionID, "请只发送一份分镜稿。")
+          event.prompt.skills = []
+          return
+        }
+        if (pasted.size === 1) q = [...pasted][0]
+      }
+      // A guided draft belongs to this session and never launches without both inputs.
+      const guidedCancel = /^\[SVM\]\s*取消输入$/.test(q)
+      if (guidedCancel) {
+        awaitingStory.delete(event.sessionID)
+        awaitingFrame.delete(event.sessionID)
+        pendingResults.set(event.sessionID, "已取消本次分步输入。")
+        event.prompt.skills = []
+        return
+      }
+      if (q === "[SVM]" && files.length === 0) {
+        awaitingFrame.delete(event.sessionID)
+        awaitingStory.add(event.sessionID)
+        pendingResults.set(event.sessionID, "请发送分镜提示词，包括每镜时长和画面描述；随后发送一张首帧图片。也可以发送 [SVM] 取消输入。")
+        event.prompt.skills = []
+        return
+      }
+      if (awaitingStory.has(event.sessionID) && !/^\[SVM\]/i.test(q)) {
+        if (imageOnly || !q) {
+          pendingResults.set(event.sessionID, "请先发送分镜提示词，包括每镜时长和画面描述；之后再发送首帧图片。")
+          event.prompt.skills = []
+          return
+        }
+        awaitingStory.delete(event.sessionID)
+        q = "[SVM] " + q
+      } else if (awaitingStory.has(event.sessionID) && /^\[SVM\]/i.test(q)) {
+        awaitingStory.delete(event.sessionID)
+      }
       if (imageOnly && awaitingFrame.has(event.sessionID)) {
         q = awaitingFrame.get(event.sessionID)!
       } else if (!imageOnly) {
