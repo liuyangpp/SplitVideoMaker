@@ -61,7 +61,7 @@ export default Plugin.define({
       const selected = /^@SplitVideoMaker(?:\s|$)/i.test(text) ||
         event.prompt.skills?.some(skill => skill.id === "SplitVideoMaker")
       let q = text.replace(/^@SplitVideoMaker(?:\s+|$)/i, "")
-      const imageOnly = /^(?:\[Image\s+\d+\]\s*)*$/i.test(q) && files.some(file => {
+      let imageOnly = /^(?:\[Image\s+\d+\]\s*)*$/i.test(q) && files.some(file => {
         const f = file as {uri?: string, mime?: string}
         return f.mime?.startsWith("image/") || /^data:(?:image\/[^;,]+|application\/octet-stream);base64,/i.test(f.uri ?? "")
       })
@@ -79,7 +79,10 @@ export default Plugin.define({
           event.prompt.skills = []
           return
         }
-        if (pasted.size === 1) q = [...pasted][0]
+        if (pasted.size === 1) {
+          q = [...pasted][0]
+          if (q) imageOnly = false
+        }
       }
       // A guided draft belongs to this session and never launches without both inputs.
       const guidedCancel = /^\[SVM\]\s*取消输入$/.test(q)

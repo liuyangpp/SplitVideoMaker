@@ -116,6 +116,7 @@ assert.equal(calls.length,guidedStart)
 await hooks.prompt({sessionID:guided,prompt:{text:"",files:[first]}})
 assert.equal(calls.length,guidedStart+1)
 assert.equal(calls.at(-1).args.at(-1),guidedText)
+
 assert.equal(calls.at(-1).image.toString(),"frame")
 await check("","已提交 123456abcdef",guided)
 await hooks.prompt({sessionID:guided,prompt:{text:"",files:[first]}})
@@ -153,3 +154,13 @@ await check("","单独发送图片",pastedSession)
 await hooks.prompt({sessionID:pastedSession,prompt:{text:"",files:[first]}})
 assert.equal(calls.length,guidedStart+3)
 assert.equal(calls.at(-1).args.at(-1),guidedText)
+
+// OpenCode can send pasted text and an image as separate attachments in one message.
+const combinedSession="ses_combined123"
+await hooks.prompt({sessionID:combinedSession,prompt:{text:"[SVM]",files:[]}})
+const combinedStart=calls.length
+await hooks.prompt({sessionID:combinedSession,prompt:{text:"",files:[attachedStory,first]}})
+assert.equal(calls.length,combinedStart+1)
+assert.equal(calls.at(-1).args.at(-1),guidedText)
+assert.equal(calls.at(-1).image.toString(),"frame")
+await check("","已提交 123456abcdef",combinedSession)
