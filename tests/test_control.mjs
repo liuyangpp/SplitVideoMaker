@@ -164,3 +164,27 @@ assert.equal(calls.length,combinedStart+1)
 assert.equal(calls.at(-1).args.at(-1),guidedText)
 assert.equal(calls.at(-1).image.toString(),"frame")
 await check("","已提交 123456abcdef",combinedSession)
+
+// A successful submission replaces the image attachment with a link to its saved frame.
+const linkHooks={}
+function successfulRun() {
+ const pending=Promise.resolve({stdout:"任务 123456abcdef 已提交"})
+ pending.child={stdin:{on(){},end(){}}}
+ return pending
+}
+const linkPlugin=Function("run","join",source)(successfulRun,join)
+await linkPlugin.setup({location:{directory:"E:/Agent-workspace"},session:{hook:(k,f)=>linkHooks[k]=f}})
+const linked={text:"[SVM] 第一镜2秒：湖面",files:[{...first,name:"frame.jpg"}]}
+await linkHooks.prompt({sessionID:"ses_link123",prompt:linked})
+assert.equal(linked.files.length,0)
+assert.match(linked.text,/🖼️ frame\.jpg/)
+const failedHooks={}
+function failedRun() {
+ const pending=Promise.reject(new Error('提交失败'))
+ pending.child={stdin:{on(){},end(){}}}
+ return pending
+}
+await Function("run","join",source)(failedRun,join).setup({location:{directory:"E:/Agent-workspace"},session:{hook:(k,f)=>failedHooks[k]=f}})
+const failed={text:"[SVM] 第一镜2秒：湖面",files:[first]}
+await failedHooks.prompt({sessionID:"ses_failed123",prompt:failed})
+assert.equal(failed.files.length,1)

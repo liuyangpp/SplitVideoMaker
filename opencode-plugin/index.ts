@@ -187,6 +187,21 @@ export default Plugin.define({
         }
         const r = await pending
         result = r.stdout.trim()
+        if (create && image) {
+          const job = /任务 ([a-f0-9]{12}) 已提交/.exec(result)?.[1]
+          if (job) {
+            const imageFile = files.find(file => {
+              const f = file as {uri?: string, mime?: string}
+              return f.mime?.startsWith("image/") || /^data:(?:image\/[^;,]+|application\/octet-stream);base64,/i.test(f.uri ?? "")
+            }) as {name?: string} | undefined
+            const filename = (imageFile?.name || "图片").replace(/[\r\n]/g," ")
+            event.prompt.files = files.filter(file => {
+              const f = file as {uri?: string, mime?: string}
+              return !f.mime?.startsWith("image/") && !/^data:(?:image\/[^;,]+|application\/octet-stream);base64,/i.test(f.uri ?? "")
+            })
+            event.prompt.text = (event.prompt.text || "").replace(/\[Image\s+\d+\]/gi, "").trim() + `\n\n🖼️ ${filename}`
+          }
+        }
       } catch (error) {
         if (error.code === "ENOENT") {
           result = "SVM 无法启动 Python。请检查 Python 是否已安装并加入 PATH，然后重启 OpenCode。"
