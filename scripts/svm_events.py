@@ -1,5 +1,5 @@
 """Report local rendering events to the originating OpenCode V2 conversation."""
-import base64,html,json,re,sqlite3,time,urllib.request
+import base64,json,re,sqlite3,time,urllib.request
 from pathlib import Path
 
 def origin(d):
@@ -45,23 +45,12 @@ def elapsed(seconds):
     minutes,seconds=divmod(seconds,60)
     return (f'{hours}小时' if hours else '')+(f'{minutes}分' if minutes or hours else '')+f'{seconds}秒'
 
-def preview(d,filename):
-    page=d/(Path(filename).stem+'-preview.html')
-    source=html.escape(filename,quote=True)
-    page.write_text('''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>视频预览</title><style>body{margin:0;background:#111;color:white;font:16px sans-serif;display:grid;place-items:center;min-height:100vh}main{width:min(960px,95vw)}video{width:100%;background:black}label{display:flex;align-items:center;gap:1em;margin:1em 0}input{width:240px}</style>
-<main><video controls playsinline preload="metadata" src="'''+source+'''"></video>
-<label>音量 <input type="range" min="0" max="1" step="0.01" value="0.2" aria-label="音量"><span>20%</span></label></main>
-<script>const video=document.querySelector('video'), slider=document.querySelector('input'), value=document.querySelector('span');video.volume=0.2;slider.addEventListener('input',()=>{video.volume=Number(slider.value);video.muted=false});video.addEventListener('volumechange',()=>{slider.value=video.muted?0:video.volume;value.textContent=Math.round(Number(slider.value)*100)+'%'});</script></html>''',encoding='utf8')
-    return page.resolve().as_uri()
-
 def segment(d,parts,i,started=None):
     seconds=sum(p['frames'] for p in parts[:i+1])/24
     total=sum(p['frames'] for p in parts)/24
     return (f'任务 {d.name} · 已完成第 {i+1}/{len(parts)} 段（第 {parts[i]["scene"]} 镜），'
             f'累计 {seconds:g}/{total:g} 秒。'+(f' 本段用时 {elapsed(time.time()-started)}。' if started is not None else '')+(' 正在合成成片。' if i+1==len(parts) else '')
-            +f'\n\n[预览第 {i+1} 段视频]({preview(d, f"{i}.mp4")})')
+            +f'\n\n[打开第 {i+1} 段视频]({(d / f"{i}.mp4").resolve().as_uri()})')
 
 def result(d,parts):
     path=d/'final.mp4'
@@ -74,7 +63,7 @@ def result(d,parts):
         if data.get('completed') is not None:text+=f" · 总用时 {elapsed(data['completed']-data['started'])}"
     if (d/'profile.json').exists():text+=' · 工作流原声'
     elif (d/'speech-ready.json').exists():text+=' · 中文配音'
-    text+='\n\n[预览成片]('+preview(d,'final.mp4')+') · [打开成片 final.mp4]('+path.as_uri()+')'
+    text+='\n\n[打开成片 final.mp4]('+path.as_uri()+')'
     for name,label in [('play.html','有声播放页'),('dialogue.wav','单独试听台词')]:
         if (d/name).is_file():text+=' · ['+label+']('+(d/name).as_uri()+')'
     return text+'\n\n'+str(path)
