@@ -188,3 +188,20 @@ await Function("run","join",source)(failedRun,join).setup({location:{directory:"
 const failed={text:"[SVM] 第一镜2秒：湖面",files:[first]}
 await failedHooks.prompt({sessionID:"ses_failed123",prompt:failed})
 assert.equal(failed.files.length,1)
+const retried=[]
+const retryHooks={}
+function retryRun(){
+ const pending=retried.length<2?Promise.reject(new Error("提交失败")):Promise.resolve({stdout:"任务 123456abcdef 已提交"})
+ pending.child={stdin:{on(){},end(bytes){retried.push(bytes.toString())}}}
+ return pending
+}
+await Function("run","join",source)(retryRun,join).setup({location:{directory:"E:/Agent-workspace"},session:{hook:(k,f)=>retryHooks[k]=f}})
+const sendRetry=(text,files=[],sessionID="ses_retry123")=>retryHooks.prompt({sessionID,prompt:{text,files}})
+await sendRetry("[SVM] 第一镜2秒：湖面",[first])
+await sendRetry("第一镜3秒：远山",[],"ses_other123")
+await sendRetry("第一镜3秒：远山")
+await sendRetry("",[{...first,data:Buffer.from("new").toString("base64")}])
+assert.deepEqual(retried,["frame","frame"])
+await sendRetry("第一镜2秒：雪山")
+await sendRetry("第一镜2秒：重复")
+assert.deepEqual(retried,["frame","frame","new"])

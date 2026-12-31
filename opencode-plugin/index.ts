@@ -53,6 +53,7 @@ export default Plugin.define({
     const pendingResults = new Map<string,string>()
     // Only the same session's next image-only message may complete a missing frame.
     const awaitingFrame = new Map<string,string>()
+    const retryFrames = new Map<string,{frame: Buffer, name: string}>()
     const awaitingStory = new Set<string>()
     await ctx.session.hook("prompt", async event => {
       pendingResults.delete(event.sessionID)
@@ -87,6 +88,7 @@ export default Plugin.define({
       // A guided draft belongs to this session and never launches without both inputs.
       const guidedCancel = /^\[SVM\]\s*取消输入$/.test(q)
       if (guidedCancel) {
+        retryFrames.delete(event.sessionID)
         awaitingStory.delete(event.sessionID)
         awaitingFrame.delete(event.sessionID)
         pendingResults.set(event.sessionID, "已取消本次分步输入。")
@@ -111,6 +113,10 @@ export default Plugin.define({
       } else if (awaitingStory.has(event.sessionID) && /^\[SVM\]/i.test(q)) {
         awaitingStory.delete(event.sessionID)
       }
+      const retry = retryFrames.get(event.sessionID)
+      const replaceOnly = retry && imageOnly
+      if (replaceOnly) q = "[SVM] 替换首帧"
+      else if (retry && q && !q.startsWith("[SVM]")) q = "[SVM] " + q
       if (imageOnly && awaitingFrame.has(event.sessionID)) {
         q = awaitingFrame.get(event.sessionID)!
       } else if (!imageOnly) {
@@ -144,6 +150,8 @@ export default Plugin.define({
       const script = join(root, ".opencode","skills","SplitVideoMaker","scripts","video.py")
       const args = ["-B",script]
       let image: Buffer | undefined
+      let filename = "图片"
+      const imageFiles = new Set<typeof files[number]>()
       let result
       try {
         if (power && !files.length) {
@@ -164,7 +172,21 @@ export default Plugin.define({
             const frame = Buffer.from(encoded, "base64")
             if (!frame.length || frame.length > 20 * 1024 ** 2) throw new Error("请附一张20MiB以内的首帧图片")
             if (image && !image.equals(frame)) throw new Error("检测到多张不同的图片，请只保留一张首帧")
+            filename = (file as {name?:string}).name || filename
+            imageFiles.add(file)
             image = frame
+          }
+          if (replaceOnly && image) {
+            retryFrames.set(event.sessionID,{frame:image,name:filename})
+            pendingResults.set(event.sessionID,"已更新首帧，请发送分镜提示词。")
+            event.prompt.files = files.filter(file => !imageFiles.has(file))
+            event.prompt.text = filename
+            event.prompt.skills = []
+            return
+          }
+          if (!image && retry) {
+            image = retry.frame
+            filename = retry.name
           }
           if (!image) {
             awaitingFrame.set(event.sessionID,q)
@@ -190,11 +212,7 @@ export default Plugin.define({
         if (create && image) {
           const job = /任务 ([a-f0-9]{12}) 已提交/.exec(result)?.[1]
           if (job) {
-            const imageFile = files.find(file => {
-              const f = file as {uri?: string, mime?: string}
-              return f.mime?.startsWith("image/") || /^data:(?:image\/[^;,]+|application\/octet-stream);base64,/i.test(f.uri ?? "")
-            }) as {name?: string} | undefined
-            const filename = (imageFile?.name || "图片").replace(/[\r\n]/g," ")
+            retryFrames.delete(event.sessionID)
             event.prompt.files = files.filter(file => {
               const f = file as {uri?: string, mime?: string}
               return !f.mime?.startsWith("image/") && !/^data:(?:image\/[^;,]+|application\/octet-stream);base64,/i.test(f.uri ?? "")
@@ -210,6 +228,10 @@ export default Plugin.define({
         } else {
           result = String(error.stderr || error.message || "未知错误").trim().slice(-1500)
         }
+      }
+      if (args[2] === "create" && image && !/(?:任务 [a-f0-9]{12} 已提交|^已提交 [a-f0-9]{12})/.test(result)) {
+        retryFrames.set(event.sessionID,{frame:image,name:filename})
+        result += "\n首帧已暂存，可直接重发提示词，或附新图替换。发送 [SVM] 取消输入可清除暂存。"
       }
       pendingResults.set(event.sessionID, result)
       event.prompt.skills = []
