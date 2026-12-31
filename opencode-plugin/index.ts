@@ -55,6 +55,7 @@ export default Plugin.define({
     const awaitingFrame = new Map<string,string>()
     const retryFrames = new Map<string,{frame: Buffer, name: string}>()
     const awaitingStory = new Set<string>()
+    const commonPrompts = new Map<string,string>()
     await ctx.session.hook("prompt", async event => {
       pendingResults.delete(event.sessionID)
       const text = (event.prompt.text || "").trim()
@@ -88,6 +89,7 @@ export default Plugin.define({
       // A guided draft belongs to this session and never launches without both inputs.
       const guidedCancel = /^\[SVM\]\s*取消输入$/.test(q)
       if (guidedCancel) {
+        commonPrompts.delete(event.sessionID)
         retryFrames.delete(event.sessionID)
         awaitingStory.delete(event.sessionID)
         awaitingFrame.delete(event.sessionID)
@@ -95,7 +97,10 @@ export default Plugin.define({
         event.prompt.skills = []
         return
       }
-      if (q === "[SVM]" && files.length === 0) {
+      const commonOnly = /^\[SVM\]\s*([（(][^()（）]+[)）])\s*[，,]?\s*$/.exec(q)
+      if ((q === "[SVM]" || commonOnly) && files.length === 0) {
+        if (commonOnly) commonPrompts.set(event.sessionID,commonOnly[1])
+        else commonPrompts.delete(event.sessionID)
         awaitingFrame.delete(event.sessionID)
         awaitingStory.add(event.sessionID)
         pendingResults.set(event.sessionID, "请发送分镜提示词，包括每镜时长和画面描述；随后发送一张首帧图片。也可以发送 [SVM] 取消输入。")
@@ -109,7 +114,8 @@ export default Plugin.define({
           return
         }
         awaitingStory.delete(event.sessionID)
-        q = "[SVM] " + q
+        q = "[SVM] " + (commonPrompts.get(event.sessionID) || "") + " " + q
+        commonPrompts.delete(event.sessionID)
       } else if (awaitingStory.has(event.sessionID) && /^\[SVM\]/i.test(q)) {
         awaitingStory.delete(event.sessionID)
       }
