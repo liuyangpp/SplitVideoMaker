@@ -205,3 +205,20 @@ assert.deepEqual(retried,["frame","frame"])
 await sendRetry("第一镜2秒：雪山")
 await sendRetry("第一镜2秒：重复")
 assert.deepEqual(retried,["frame","frame","new"])
+// Verify the plugin's actual create argument through the production storyboard parser.
+const {execFileSync}=await import("node:child_process")
+const shared="严格按照图片中女人的样貌和服饰"
+for (const marker of ["[SVM] "+shared,"[SVM]（"+shared+"）","[SVM] ("+shared+")，"]) {
+ const sid="ses_common123"
+ const start=calls.length
+ await hooks.prompt({sessionID:sid,prompt:{text:marker,files:[]}})
+ await check(marker,"请发送分镜提示词",sid)
+ assert.equal(calls.length,start)
+ await hooks.prompt({sessionID:sid,prompt:{text:guidedText,files:[]}})
+ await check(guidedText,"单独发送图片",sid)
+ await hooks.prompt({sessionID:sid,prompt:{text:"",files:[first]}})
+ assert.equal(calls.length,start+1)
+ const shots=JSON.parse(execFileSync("python",["-B","-X","utf8","-c","import sys,json;sys.path.insert(0,'scripts');from board import parse;print(json.dumps(parse(sys.argv[1])))",calls.at(-1).args.at(-1)],{encoding:"utf8"}))
+ assert.deepEqual(shots.map(x=>x.prompt),[shared+"\n湖面",shared+"\n远山"])
+ assert.deepEqual(shots.map(x=>x.frames),[48,72])
+}
