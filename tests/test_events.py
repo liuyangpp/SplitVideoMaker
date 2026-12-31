@@ -12,8 +12,12 @@ class TestEvents(unittest.TestCase):
             d=Path(temp).resolve()
             parts=[dict(scene=1,frames=48),dict(scene=1,frames=72)]
             self.assertIn('2/5 秒',segment(d,parts,0))
-            self.assertIn((d/'0.mp4').as_uri(),segment(d,parts,0))
-            self.assertIn((d/'1.mp4').as_uri(),segment(d,parts,1))
+            self.assertIn((d/'0-preview.html').as_uri(),segment(d,parts,0))
+            self.assertIn((d/'1-preview.html').as_uri(),segment(d,parts,1))
+            page=(d/'0-preview.html').read_text(encoding='utf8')
+            self.assertIn('src="0.mp4"',page)
+            self.assertIn('video.volume=0.2',page)
+            self.assertIn('type="range"',page)
             self.assertIn('2/2',segment(d,parts,1))
             with self.assertRaises(ValueError):result(d,parts)
             (d/'final.mp4').write_bytes(b'test')
@@ -23,6 +27,7 @@ class TestEvents(unittest.TestCase):
             message=result(d,parts)
             self.assertIn('总用时 1小时1分10秒',message)
             self.assertIn((d/'final.mp4').as_uri(),message)
+            self.assertIn((d/'final-preview.html').as_uri(),message)
             with patch('svm_events.origin',side_effect=OSError('offline')):
                 report(d,'final',message,discover=True)
             self.assertEqual((d/'event-final.txt').read_text(encoding='utf8'),message)
