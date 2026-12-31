@@ -12,6 +12,8 @@ class TestEvents(unittest.TestCase):
             d=Path(temp).resolve()
             parts=[dict(scene=1,frames=48),dict(scene=1,frames=72)]
             self.assertIn('2/5 秒',segment(d,parts,0))
+            self.assertIn((d/'0.mp4').as_uri(),segment(d,parts,0))
+            self.assertIn((d/'1.mp4').as_uri(),segment(d,parts,1))
             self.assertIn('2/2',segment(d,parts,1))
             with self.assertRaises(ValueError):result(d,parts)
             (d/'final.mp4').write_bytes(b'test')

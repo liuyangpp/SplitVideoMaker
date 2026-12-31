@@ -49,7 +49,8 @@ def segment(d,parts,i,started=None):
     seconds=sum(p['frames'] for p in parts[:i+1])/24
     total=sum(p['frames'] for p in parts)/24
     return (f'任务 {d.name} · 已完成第 {i+1}/{len(parts)} 段（第 {parts[i]["scene"]} 镜），'
-            f'累计 {seconds:g}/{total:g} 秒。'+(f' 本段用时 {elapsed(time.time()-started)}。' if started is not None else '')+(' 正在合成成片。' if i+1==len(parts) else ''))
+            f'累计 {seconds:g}/{total:g} 秒。'+(f' 本段用时 {elapsed(time.time()-started)}。' if started is not None else '')+(' 正在合成成片。' if i+1==len(parts) else '')
+            +f'\n\n[打开第 {i+1} 段视频]({(d / f"{i}.mp4").resolve().as_uri()})')
 
 def result(d,parts):
     path=d/'final.mp4'
