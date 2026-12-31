@@ -40,6 +40,16 @@ OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调�
 
 将 opencode-plugin/index.ts 放到项目 .opencode/plugins/splitvideo-control/index.ts。将 opencode-plugin/opencode.json 的 providers.svm 合入项目 opencode.json，保留其他配置。插件在本机 127.0.0.1:18089 提供 OpenCode 回执接口。选择 svm/scheduler 后，插件直接处理 [SVM] 指令，回执服务只展示执行结果和后台通知。普通聊天切回日常使用的模型。使用 SVM Scheduler 时无需手动选择或调用 SplitVideoMaker skill，但必须保留 .opencode/skills/SplitVideoMaker 目录：插件需要调用其中的脚本。启动 ComfyUI 并确认 local.json 中的媒体 Python 可用即可新建任务。
 
+要在选择 SVM 时自动显示用法，可启动后台监听器 `scripts/guide_watcher.py`，并将它加入当前用户的 Windows 登录启动项。它监听本机 OpenCode 的模型切换事件，每个会话最多显示一次；任务提交后不再重复显示。用法消息会留在聊天记录中。
+
+```powershell
+$watcher = (Resolve-Path '.opencode/skills/SplitVideoMaker/scripts/guide_watcher.py').Path
+$pythonw = (Get-Command pythonw.exe).Source
+$launch = '"' + $pythonw + '" -B "' + $watcher + '"'
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name SVMGuide -Value $launch
+Start-Process -FilePath $pythonw -ArgumentList '-B', ('"' + $watcher + '"') -WindowStyle Hidden
+```
+
 新任务成功提交后，当前 OpenCode 会话自动命名为 `SVM-` 加视频任务号，例如 `SVM-d31fb39c3cdc`，与回执中的任务号一致。查询、停止、续作和提交失败不会改名。同一会话提交新任务时，名称更新为新任务号。改名失败不影响已提交任务，回执会提示手动改名。
 
 恢复任务的标准指令为 `[SVM] 继续 任务号`，兼容旧称“续作”。恢复只读取已有工作流并连接 ComfyUI，不再探测聊天模型端口。
