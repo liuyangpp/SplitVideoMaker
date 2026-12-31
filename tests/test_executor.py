@@ -79,8 +79,8 @@ class Executor(unittest.TestCase):
             (d/'profile.json').write_text('{}')
             for name in ['继续','续作','恢复']:
                 (d/'stop.request').touch()
-                with patch('video.session_root',return_value=d.parent),patch('video.urllib.request.build_opener') as probe,patch('video.api',return_value={}),patch('video.launch',return_value='ok') as launch:
-                    self.assertEqual(video.dispatch(name+' '+d.name,sid='ses_test'),'ok')
+                with patch('video.session_root',return_value=d.parent),patch('video.urllib.request.build_opener') as probe,patch('video.api',return_value={}),patch('video.resume_progress',return_value='进度'),patch('video.launch',return_value='ok') as launch:
+                    self.assertEqual(video.dispatch(name+' '+d.name,sid='ses_test'),'进度\n\nok')
                     probe.assert_not_called()
                     launch.assert_called_once_with(d,'ses_test')
                     self.assertFalse((d/'stop.request').exists())
@@ -88,3 +88,17 @@ class Executor(unittest.TestCase):
             with patch('video.session_root',return_value=d.parent),patch('video.api',side_effect=OSError):
                 with self.assertRaises(OSError):video.dispatch('继续 '+d.name,sid='ses_test')
             self.assertTrue((d/'stop.request').exists())
+
+    def test_resume_progress_validates_completed_parts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            d=Path(temp)
+            renderer.save(d,'storyboard.json',[{'scene':1},{'scene':2},{'scene':3}])
+            (d/'reference.png').write_bytes(b'reference')
+            for i in range(2):
+                (d/f'{i}.mp4').write_bytes(b'video')
+                (d/f'{i}.png').write_bytes(b'frame')
+                source=d/(f'{i-1}.png' if i else 'reference.png')
+                renderer.save(d,f'{i}.ok',[renderer.digest(source),renderer.digest(d/f'{i}.mp4'),renderer.digest(d/f'{i}.png')])
+            self.assertIn('已校验 2/3 段，预计从第 3 段（第 3 镜）',video.resume_progress(d))
+            (d/'1.mp4').write_bytes(b'changed')
+            self.assertIn('已校验 1/3 段，预计从第 2 段',video.resume_progress(d))

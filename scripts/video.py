@@ -30,6 +30,25 @@ def folder(job,root=ROOT):
     if not d.is_dir():raise ValueError('未找到任务')
     return d
 def load(d,name):return json.loads((d/name).read_text(encoding='utf8'))
+def resume_progress(d):
+    parts=load(d,'storyboard.json')
+    completed=0
+    for i in range(len(parts)):
+        source=d/(f'{i-1}.png' if i else 'reference.png')
+        video=d/f'{i}.mp4'
+        frame=d/f'{i}.png'
+        marker=d/f'{i}.ok'
+        if not all(p.is_file() for p in (source,video,frame,marker)):
+            break
+        try:
+            if load(d,marker.name)!=[digest(source),digest(video),digest(frame)]:
+                break
+        except (OSError,ValueError):
+            break
+        completed+=1
+    if completed==len(parts):
+        return f'已校验 {completed}/{len(parts)} 段，接下来合成成片。'
+    return f'已校验 {completed}/{len(parts)} 段，预计从第 {completed+1} 段（第 {parts[completed]["scene"]} 镜）继续；后台将再次核对任务状态。'
 def status(d):
     print(d.name,(d/'status.txt').read_text(encoding='utf8') if (d/'status.txt').exists() else '没有状态记录')
     if (d/'final.mp4').is_file():print(d/'final.mp4')
@@ -105,7 +124,9 @@ def dispatch(q,pic=None,sid=None,wait=False):
             was_stopped=stopped.exists()
             stopped.unlink(missing_ok=True)
             if not wait:
-                try:return launch(d,notify)
+                try:
+                    progress=resume_progress(d)
+                    return progress+'\n\n'+launch(d,notify)
                 except Exception:
                     if was_stopped:stopped.touch()
                     raise
