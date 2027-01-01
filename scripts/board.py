@@ -4,14 +4,6 @@ from shot_timing import LABEL,RANGE,EACH,D,FPS,MAX_FRAMES,split,frames,mask,timi
 
 def parse(q):
     q=q.strip()
-    common=''
-    if q.startswith(('(', '（')):
-        closing=')' if q[0]=='(' else '）'
-        end=q.find(closing,1)
-        if end<0:raise ValueError('公共提示词缺少右括号')
-        common=q[1:end].strip()
-        if not common:raise ValueError('公共提示词不能为空')
-        q=q[end+1:].lstrip(' \t\r\n,，')
     if not q:
         raise ValueError('请提供分镜提示词')
     if q.startswith(('[','{')):
@@ -55,7 +47,6 @@ def parse(q):
     for i,(t,s) in enumerate(entries,1):
         if t<2 or not isinstance(s,str) or not s.strip():
             raise ValueError(f'第{i}镜缺少有效时长或提示词')
-        if common:s=common+'\n'+s
         for n in split(t,math.ceil(t/MAX_FRAMES)):
             result.append(dict(scene=i,frames=n,prompt=s,focus=s))
     return result

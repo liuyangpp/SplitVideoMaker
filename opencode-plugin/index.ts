@@ -55,7 +55,6 @@ export default Plugin.define({
     const awaitingFrame = new Map<string,string>()
     const retryFrames = new Map<string,{frame: Buffer, name: string}>()
     const awaitingStory = new Set<string>()
-    const commonPrompts = new Map<string,string>()
     await ctx.session.hook("prompt", async event => {
       pendingResults.delete(event.sessionID)
       const text = (event.prompt.text || "").trim()
@@ -89,7 +88,6 @@ export default Plugin.define({
       // A guided draft belongs to this session and never launches without both inputs.
       const guidedCancel = /^\[SVM\]\s*取消输入$/.test(q)
       if (guidedCancel) {
-        commonPrompts.delete(event.sessionID)
         retryFrames.delete(event.sessionID)
         awaitingStory.delete(event.sessionID)
         awaitingFrame.delete(event.sessionID)
@@ -97,16 +95,10 @@ export default Plugin.define({
         event.prompt.skills = []
         return
       }
-      const commonOnly = /^\[SVM\]\s*([（(][^()（）]+[)）])\s*[，,]?\s*$/.exec(q)
-      const body = q.startsWith("[SVM]") ? q.slice(5).trim() : ""
-      const timed = /(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+)\s*(?:秒|分钟|[sS]\b)|^\s*[\[{]/.test(body)
-      const control = /^(?:(?:继续|续作|恢复|进度|状态|停止|取消)\s*(?:任务)?\s*[a-f0-9]{12}|完成后关机|关机状态|取消关机)$/i.test(body)
-      if (files.length === 0 && q.startsWith("[SVM]") && (commonOnly || (!timed && !control))) {
-        if (body) commonPrompts.set(event.sessionID, commonOnly?.[1] ?? "（" + body + "）")
-        else commonPrompts.delete(event.sessionID)
+      if (q === "[SVM]" && files.length === 0) {
         awaitingFrame.delete(event.sessionID)
         awaitingStory.add(event.sessionID)
-        pendingResults.set(event.sessionID, "请发送分镜提示词，包括每镜时长和画面描述，并附一张首帧图片，也可稍后单独补图。也可以发送 [SVM] 取消输入。")
+        pendingResults.set(event.sessionID, "请发送分镜提示词，包括每镜时长和画面描述；随后发送一张首帧图片。也可以发送 [SVM] 取消输入。")
         event.prompt.skills = []
         return
       }
@@ -117,12 +109,9 @@ export default Plugin.define({
           return
         }
         awaitingStory.delete(event.sessionID)
-        q = "[SVM] " + (commonPrompts.get(event.sessionID) || "") + " " + q
-        commonPrompts.delete(event.sessionID)
+        q = "[SVM] " + q
       } else if (awaitingStory.has(event.sessionID) && /^\[SVM\]/i.test(q)) {
         awaitingStory.delete(event.sessionID)
-        if (commonPrompts.has(event.sessionID) && !control) q = "[SVM] " + commonPrompts.get(event.sessionID) + " " + body
-        commonPrompts.delete(event.sessionID)
       }
       const retry = retryFrames.get(event.sessionID)
       const replaceOnly = retry && imageOnly
