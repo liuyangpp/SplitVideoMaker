@@ -155,7 +155,7 @@ def run(d,q,parts,api,sid=None):
     except Exception as e:
         msg=(f'任务失败 {d.name}：{stage}。\n原因和建议：{explain(e)}\n'
              f'任务目录：{d}\n日志：{d / "render.log"}\n'
-             f'排除问题后可发送 [SVM] 继续 {d.name}；已完成的片段会保留。')
+             f'排除问题后可发送 #SVM# 继续 {d.name}；已完成的片段会保留。')
         key='failed'
     released=release_if_idle(api)
     msg+='\n\n'+released

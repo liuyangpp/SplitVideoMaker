@@ -95,15 +95,15 @@ def launch(d,sid=None,wait=False):
 def commands(job):
     return '\n'.join([
         '可用聊天命令（每次发送一行）',
-        f'[SVM] 进度 {job}',
-        f'[SVM] 停止 {job}',
-        f'[SVM] 继续 {job}',
+        f'#SVM# 进度 {job}',
+        f'#SVM# 停止 {job}',
+        f'#SVM# 继续 {job}',
         '别名：进度可写状态，停止可写取消，继续可写续作或恢复。',
-        '[SVM] 完成后关机',
-        '[SVM] 关机状态',
-        '[SVM] 取消关机',
+        '#SVM# 完成后关机',
+        '#SVM# 关机状态',
+        '#SVM# 取消关机',
         '关机默认关闭，仅限本会话本次运行。成功后倒计时 60 秒，期间可取消。',
-        '新建任务：先发送 [SVM]，再按提示输入分镜和首帧；也可同一条消息发送 [SVM] 分镜并附图。',
+        '新建任务：先发送 #SVM#，再按提示输入分镜和首帧；也可同一条消息发送 #SVM# 分镜并附图。',
     ])
 
 def dispatch(q,pic=None,sid=None,wait=False,seed=None):
@@ -200,7 +200,7 @@ def main():
                     from svm_events import report
                     text=(f'任务失败 {d.name}：后台执行异常。\n原因和建议：{explain(exc)}\n'
                           f'任务目录：{d}\n日志：{d / "render.log"}\n'
-                          f'排除问题后可发送 [SVM] 继续 {d.name}。')
+                          f'排除问题后可发送 #SVM# 继续 {d.name}。')
                     (d/'status.txt').write_text(text,encoding='utf8')
                     report(d,'failed',text,sid=a.notify_session,discover=not a.notify_session)
                 raise
@@ -209,7 +209,7 @@ def main():
         if not all((d/f'{i}.mp4').is_file() for i in range(len(parts))):raise ValueError('分段尚未生成完毕')
         with locked():print(merge(d,parts))
         return
-    q=a.prompt.strip().removeprefix('[SVM]').strip()
+    q=a.prompt.strip().removeprefix('#SVM#').strip()
     if not q or re.match('^(进度|合成|状态|查询|停止|取消|stop)',q):raise ValueError('请提供生成描述')
 
     pic=None

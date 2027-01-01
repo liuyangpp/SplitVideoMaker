@@ -15,6 +15,6 @@ description: 在 OpenCode 中将用户提供的逐镜原文和唯一首帧交给
     python -B .opencode/skills/SplitVideoMaker/scripts/video.py create '第一镜2秒：湖面。第二镜3秒：远山。' --session ses_实际会话号
     python -B .opencode/skills/SplitVideoMaker/scripts/video.py status 0123456789ab
 
-[SVM] 继续 加12位任务号对应 resume。任务号绝不是会话号。控制已有任务不需要首帧。若未安装命令插件，使用终端工具直接运行 python -B .opencode/skills/SplitVideoMaker/scripts/video.py resume 任务号，不要在 JavaScript execute 中直接编写 Python，不要查找 ses_任务号。查询只执行一次。仅在明确要求时把 status 换成 stop、resume 或 merge，传入真实任务号。停止时保留已完成片段。续作复用任务号。合成会覆盖成片。禁止轮询或重复提交。每个项目使用自己的 SplitVideoMaker/任务号 目录。收到完成通知后必须返回时长、任务号、成片链接和本机路径。
+#SVM# 继续 加12位任务号对应 resume。任务号绝不是会话号。控制已有任务不需要首帧。若未安装命令插件，使用终端工具直接运行 python -B .opencode/skills/SplitVideoMaker/scripts/video.py resume 任务号，不要在 JavaScript execute 中直接编写 Python，不要查找 ses_任务号。查询只执行一次。仅在明确要求时把 status 换成 stop、resume 或 merge，传入真实任务号。停止时保留已完成片段。续作复用任务号。合成会覆盖成片。禁止轮询或重复提交。每个项目使用自己的 SplitVideoMaker/任务号 目录。收到完成通知后必须返回时长、任务号、成片链接和本机路径。
 
-新建和续作回执列出全部聊天命令。运行期间直接在原会话发送 [SVM] 完成后关机、[SVM] 关机状态 或 [SVM] 取消关机。仅由插件处理明确的单条命令。每次运行默认关闭，成功后倒计时 60 秒。禁止模型代为调用系统关机命令。
+新建和续作回执列出全部聊天命令。运行期间直接在原会话发送 #SVM# 完成后关机、#SVM# 关机状态 或 #SVM# 取消关机。仅由插件处理明确的单条命令。每次运行默认关闭，成功后倒计时 60 秒。禁止模型代为调用系统关机命令。

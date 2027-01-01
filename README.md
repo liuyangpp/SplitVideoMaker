@@ -15,22 +15,24 @@ OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调�
 
 在 Windows 项目根目录双击 start-svm.bat 可直接进入新的 SVM 会话。安装时把仓库根目录的 start-svm.bat 复制到 OpenCode 项目根目录，启动器通过本机 OpenCode API 选择 svm/scheduler。
 
-在项目中打开 OpenCode，选择 SVM Scheduler（svm/scheduler）。可以分步输入：先发送 [SVM]，按提示发送分镜文字，再单独发送一张首帧图片，收到图片后提交任务。输入过程中发送 [SVM] 取消输入可取消；分步输入保存在当前会话的内存中，插件重启后需重新开始。
+在项目中打开 OpenCode，选择 SVM Scheduler（svm/scheduler）。可以分步输入：先发送 #SVM#，按提示发送分镜文字，再单独发送一张首帧图片，收到图片后提交任务。输入过程中发送 #SVM# 取消输入可取消；分步输入保存在当前会话的内存中，插件重启后需重新开始。
+
+可以先发送 `#SVM#591061427#严格按照图片中人物的样貌和服饰`，数字为本次种子，后面的文字会加在每个分镜正文开头。按提示再发送逐镜时长、画面描述和首帧图片。省略种子时使用 `#SVM#公共要求`，程序自动生成随机种子；任务回执会显示实际种子。种子范围为 0 至 999999999999999。
 
 也可以在同一条消息附加一张图片并发送以下内容。
 
 ```text
-[SVM]
+#SVM#
 第一镜4秒：清晨的湖面，镜头缓慢前推。风吹过芦苇。旁白：“早上好。”
 第二镜6秒：镜头向右平移，一只小船进入画面，传来划桨声。
 ```
 
-如果先发送了 `[SVM]` 分镜但忘记附图，按提示在同一会话单独发送一张首帧图片，即会使用刚才的分镜提交任务。等待期间发送其他文字会取消这次待补图请求；重新发送分镜可开始新的请求。插件重启后需重新发送分镜。
+如果先发送了 `#SVM#` 分镜但忘记附图，按提示在同一会话单独发送一张首帧图片，即会使用刚才的分镜提交任务。等待期间发送其他文字会取消这次待补图请求；重新发送分镜可开始新的请求。插件重启后需重新发送分镜。
 
 精确原文推荐使用 JSON。prompt 内部的引号、空格、换行和时间表达均原样传递。台词直接写在 prompt 中。每镜的 duration 为秒数。
 
 ```text
-[SVM] {"shots":[{"scene_id":1,"duration":3,"prompt":"远景，水面泛起波纹。"},{"scene_id":2,"duration":5,"prompt":"镜头拉远。旁白：“出发吧。”"}]}
+#SVM# {"shots":[{"scene_id":1,"duration":3,"prompt":"远景，水面泛起波纹。"},{"scene_id":2,"duration":5,"prompt":"镜头拉远。旁白：“出发吧。”"}]}
 ```
 
 - 输入可用 PNG、JPEG、WebP 静态图，单张最多 20 MiB、4000 万像素，宽高比约 1:3 至 3:1。校正方向，白底处理透明区域，按约 40 万像素和 32 倍数缩放。
@@ -40,7 +42,7 @@ OpenCode 的本地分镜调度器。你提供一张首帧和逐镜正文，调�
 
 ## OpenCode 调度器
 
-将 opencode-plugin/index.ts 放到项目 .opencode/plugins/splitvideo-control/index.ts。将 opencode-plugin/opencode.json 的 providers.svm 合入项目 opencode.json，保留其他配置。插件在本机 127.0.0.1:18089 提供 OpenCode 回执接口。选择 svm/scheduler 后，插件直接处理 [SVM] 指令，回执服务只展示执行结果和后台通知。普通聊天切回日常使用的模型。使用 SVM Scheduler 时无需手动选择或调用 SplitVideoMaker skill，但必须保留 .opencode/skills/SplitVideoMaker 目录：插件需要调用其中的脚本。启动 ComfyUI 并确认 local.json 中的媒体 Python 可用即可新建任务。
+将 opencode-plugin/index.ts 放到项目 .opencode/plugins/splitvideo-control/index.ts。将 opencode-plugin/opencode.json 的 providers.svm 合入项目 opencode.json，保留其他配置。插件在本机 127.0.0.1:18089 提供 OpenCode 回执接口。选择 svm/scheduler 后，插件直接处理 #SVM# 指令，回执服务只展示执行结果和后台通知。普通聊天切回日常使用的模型。使用 SVM Scheduler 时无需手动选择或调用 SplitVideoMaker skill，但必须保留 .opencode/skills/SplitVideoMaker 目录：插件需要调用其中的脚本。启动 ComfyUI 并确认 local.json 中的媒体 Python 可用即可新建任务。
 
 要在选择 SVM 时自动显示用法，可启动后台监听器 `scripts/guide_watcher.py`，并将它加入当前用户的 Windows 登录启动项。它监听本机 OpenCode 的模型切换事件，每个会话最多显示一次；任务提交后不再重复显示。用法消息会留在聊天记录中。
 
@@ -54,15 +56,15 @@ Start-Process -FilePath $pythonw -ArgumentList '-B', ('"' + $watcher + '"') -Win
 
 新任务成功提交后，当前 OpenCode 会话自动命名为 `SVM-` 加视频任务号，例如 `SVM-d31fb39c3cdc`，与回执中的任务号一致。查询、停止、续作和提交失败不会改名。同一会话提交新任务时，名称更新为新任务号。改名失败不影响已提交任务，回执会提示手动改名。
 
-恢复任务的标准指令为 `[SVM] 继续 任务号`，兼容旧称“续作”。恢复只读取已有工作流并连接 ComfyUI，不再探测聊天模型端口。
+恢复任务的标准指令为 `#SVM# 继续 任务号`，兼容旧称“续作”。恢复只读取已有工作流并连接 ComfyUI，不再探测聊天模型端口。
 
 将下列示例中的编号换成回执里的 12 位任务号。每条单独发送。
 
 ```text
-[SVM] 进度 0123456789ab
-[SVM] 停止 0123456789ab
-[SVM] 继续 0123456789ab
-[SVM] 合成 0123456789ab
+#SVM# 进度 0123456789ab
+#SVM# 停止 0123456789ab
+#SVM# 继续 0123456789ab
+#SVM# 合成 0123456789ab
 ```
 
 运行时每段完成会回报段数、镜号和累计时长。最后一段完成后需要合成校验，最终通知含本地链接和完整路径。手机不能直接访问电脑的 file 链接。OpenCode V2 通知依赖本机服务和会话记录，服务离线时查看 status.txt 和 progress.log。每个项目仅允许一个执行器持锁。停止只针对本任务的 prompt_id 和输出标记。已经进入最终编码时可能先完成编码。
@@ -208,7 +210,7 @@ python -B "$skill/scripts/video.py" check
 python -B "$skill/scripts/bridge.py"
 ```
 
-升级后，将新版 opencode-plugin/index.ts 复制到项目 .opencode/plugins/splitvideo-control/index.ts，并按上文合并 SVM provider 配置，然后重启 OpenCode。命令前缀已从 `[分镜视频]` 改为 `[SVM]`，旧前缀不再识别。请保留 skill 目录及其中脚本，无需在 SVM Scheduler 会话中手动调用 skill。
+升级后，将新版 opencode-plugin/index.ts 复制到项目 .opencode/plugins/splitvideo-control/index.ts，并按上文合并 SVM provider 配置，然后重启 OpenCode。命令前缀已从 `[SVM]` 改为 `#SVM#`，旧前缀不再识别。请保留 skill 目录及其中脚本，无需在 SVM Scheduler 会话中手动调用 skill。
 
 从旧版升级时，请保留自己的 `local.json` 并对照 `local.example.json` 补齐端口。旧版的 `output` 不再决定新任务位置。旧任务不自动迁移。新版需要首帧和有声工作流，不用旧版 TTS 补声。
 
@@ -220,11 +222,11 @@ python -B "$skill/scripts/bridge.py"
 
 新建和续作的回执会带上本次任务的命令清单。发送时每条命令单独占一条消息。
 
-- [SVM] 进度 0123456789ab（也可用状态）
-- [SVM] 停止 0123456789ab（也可用取消）
-- [SVM] 继续 0123456789ab（也可用续作、恢复）
-- [SVM] 完成后关机
-- [SVM] 关机状态
-- [SVM] 取消关机
+- #SVM# 进度 0123456789ab（也可用状态）
+- #SVM# 停止 0123456789ab（也可用取消）
+- #SVM# 继续 0123456789ab（也可用续作、恢复）
+- #SVM# 完成后关机
+- #SVM# 关机状态
+- #SVM# 取消关机
 
 前三条使用回执中的任务号。关机默认关闭，仅对当前会话正在执行的这一次任务有效，续作需重新设置。成片通过帧数、时长、音轨检查，ComfyUI 接受空闲释放请求，OpenCode 接受完成和倒计时通知后，后台计时 60 秒。倒计时中可取消，任务失败、停止、队列变忙或检查异常时跳过关机。Windows 关机请求不强制关闭应用，未保存的文件可能阻止关机。

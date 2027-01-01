@@ -45,7 +45,7 @@ class TestEvents(unittest.TestCase):
             self.assertIn('准备任务',message)
             self.assertIn('超时',message)
             self.assertIn('避免重复生成',message)
-            self.assertIn('[SVM] 继续 012345abcdef',message)
+            self.assertIn('#SVM# 继续 012345abcdef',message)
             self.assertEqual((d/'status.txt').read_text(encoding='utf8'),message)
 
 if __name__=='__main__':unittest.main()

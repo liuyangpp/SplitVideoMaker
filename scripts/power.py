@@ -59,7 +59,7 @@ def control(root, sid, action):
             db.execute("UPDATE active SET state='armed'")
             state = "armed"
         if state == "armed":
-            return prefix + "已设置完成后关机，成功后倒计时 60 秒。可发送 [SVM] 取消关机"
+            return prefix + "已设置完成后关机，成功后倒计时 60 秒。可发送 #SVM# 取消关机"
         return prefix + "未设置关机。"
 
 
@@ -87,7 +87,7 @@ def finish(d, sid, api, ready):
                 return
         if not ready or not safe():
             raise ValueError("成片通知、资源释放或空闲检查未通过")
-        if not report(d, "power", f"任务 {d.name} 已完成，60 秒后关机。发送 [SVM] 取消关机 可取消。", sid=sid):
+        if not report(d, "power", f"任务 {d.name} 已完成，60 秒后关机。发送 #SVM# 取消关机 可取消。", sid=sid):
             raise ValueError("倒计时通知发送失败")
         deadline = time.monotonic() + 60
         with transaction(d.parent) as db:

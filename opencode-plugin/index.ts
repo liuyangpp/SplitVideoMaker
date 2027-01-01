@@ -24,7 +24,7 @@ function listenForReceipts() {
       const last = request.messages.findLast(m => m.role === "user")
       const parts = Array.isArray(last?.content) ? last.content : [{text:last?.content}]
       const text = parts.map(p => envelope.exec(p.text ?? "")?.[1].trim()).find(Boolean)
-        || "请在同一条消息附首帧并输入 [SVM] 第一镜2秒：湖面泛起涟漪。普通聊天请切换聊天模型。"
+        || "请在同一条消息附首帧并输入 #SVM# 第一镜2秒：湖面泛起涟漪。普通聊天请切换聊天模型。"
       const base = {id:"chatcmpl-svm",model:"scheduler",created:Math.floor(Date.now()/1000)}
       const message = {role:"assistant",content:text}
       if (!request.stream) {
@@ -44,7 +44,7 @@ function listenForReceipts() {
 }
 
 const run = promisify(execFile)
-const actions = { "继续":"resume", "续作":"resume", "恢复":"resume", "进度":"status", "状态":"status", "停止":"stop", "取消":"stop" }
+const actions = { "继续":"resume", "续作":"resume", "恢复":"resume", "进度":"status", "状态":"status", "停止":"stop", "取消":"stop", "合成":"merge" }
 
 export default Plugin.define({
   id: "splitvideo-control",
@@ -64,7 +64,7 @@ export default Plugin.define({
       const selected = /^@SplitVideoMaker(?:\s|$)/i.test(text) ||
         event.prompt.skills?.some(skill => skill.id === "SplitVideoMaker")
       let q = text.replace(/^@SplitVideoMaker(?:\s+|$)/i, "")
-      const seedMatch = /^\[SVM\]\s*\[([^\]]*)\]/i.exec(q)
+      const seedMatch = /^#SVM#\s*([^#\s]+)#/i.exec(q)
       if (seedMatch) {
         if (!/^\d{1,15}$/.test(seedMatch[1])) {
           pendingResults.set(event.sessionID,"种子必须是 0 到 999999999999999 的整数。")
@@ -72,7 +72,7 @@ export default Plugin.define({
           return
         }
         seeds.set(event.sessionID,seedMatch[1])
-        q = "[SVM] " + q.slice(seedMatch[0].length).trimStart()
+        q = "#SVM# " + q.slice(seedMatch[0].length).trimStart()
       }
       let imageOnly = /^(?:\[Image\s+\d+\]\s*)*$/i.test(q) && files.some(file => {
         const f = file as {uri?: string, mime?: string}
@@ -98,7 +98,7 @@ export default Plugin.define({
         }
       }
       // A guided draft belongs to this session and never launches without both inputs.
-      const guidedCancel = /^\[SVM\]\s*取消输入$/.test(q)
+      const guidedCancel = /^#SVM#\s*取消输入$/.test(q)
       if (guidedCancel) {
         seeds.delete(event.sessionID)
         sharedRules.delete(event.sessionID)
@@ -109,19 +109,19 @@ export default Plugin.define({
         event.prompt.skills = []
         return
       }
-      const initial = /^\[SVM\]\s*([\s\S]*)$/.exec(q)
-      const control = /^(?:(?:继续|续作|恢复|进度|状态|停止|取消)\s*(?:任务)?\s*[a-f0-9]{12}|完成后关机|取消关机|关机状态)$/i.test(initial?.[1] ?? "")
+      const initial = /^#SVM#\s*([\s\S]*)$/.exec(q)
+      const control = /^(?:(?:继续|续作|恢复|进度|状态|停止|取消|合成)\s*(?:任务)?\s*[a-f0-9]{12}|完成后关机|取消关机|关机状态)$/i.test(initial?.[1] ?? "")
       const hasTime = /(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+)\s*(?:秒|分钟|[sS]\b)/.test(initial?.[1] ?? "")
       if (initial && files.length === 0 && !control && !hasTime && !/^[\[{]/.test(initial[1].trim())) {
         if (!seedMatch) seeds.delete(event.sessionID)
         sharedRules.set(event.sessionID,initial[1].trim())
         awaitingFrame.delete(event.sessionID)
         awaitingStory.add(event.sessionID)
-        pendingResults.set(event.sessionID, "请发送分镜提示词，包括每镜时长和画面描述，并附一张首帧图片；也可随后单独发送图片。发送 [SVM] 取消输入可取消。")
+        pendingResults.set(event.sessionID, "请发送分镜提示词，包括每镜时长和画面描述，并附一张首帧图片；也可随后单独发送图片。发送 #SVM# 取消输入可取消。")
         event.prompt.skills = []
         return
       }
-      if (awaitingStory.has(event.sessionID) && !/^\[SVM\]/i.test(q)) {
+      if (awaitingStory.has(event.sessionID) && !/^#SVM#/i.test(q)) {
         if (imageOnly || !q) {
           pendingResults.set(event.sessionID, "请先发送分镜提示词，包括每镜时长和画面描述；之后再发送首帧图片。")
           event.prompt.skills = []
@@ -129,23 +129,23 @@ export default Plugin.define({
         }
         awaitingStory.delete(event.sessionID)
         const shared=sharedRules.get(event.sessionID) || ""
-        q = "[SVM] " + (shared ? JSON.stringify({svm_shared:shared,svm_story:q}) : q)
+        q = "#SVM# " + (shared ? JSON.stringify({svm_shared:shared,svm_story:q}) : q)
         sharedRules.delete(event.sessionID)
-      } else if (awaitingStory.has(event.sessionID) && /^\[SVM\]/i.test(q)) {
+      } else if (awaitingStory.has(event.sessionID) && /^#SVM#/i.test(q)) {
         awaitingStory.delete(event.sessionID)
-        if (!control && sharedRules.get(event.sessionID)) q="[SVM] "+JSON.stringify({svm_shared:sharedRules.get(event.sessionID),svm_story:q.replace(/^\[SVM\]\s*/,"")})
+        if (!control && sharedRules.get(event.sessionID)) q="#SVM# "+JSON.stringify({svm_shared:sharedRules.get(event.sessionID),svm_story:q.replace(/^#SVM#\s*/,"")})
         sharedRules.delete(event.sessionID)
       }
       const retry = retryFrames.get(event.sessionID)
       const replaceOnly = retry && imageOnly
-      if (replaceOnly) q = "[SVM] 替换首帧"
-      else if (retry && q && !q.startsWith("[SVM]")) q = "[SVM] " + q
+      if (replaceOnly) q = "#SVM# 替换首帧"
+      else if (retry && q && !q.startsWith("#SVM#")) q = "#SVM# " + q
       if (imageOnly && awaitingFrame.has(event.sessionID)) {
         q = awaitingFrame.get(event.sessionID)!
       } else if (!imageOnly) {
         awaitingFrame.delete(event.sessionID)
       }
-      if (selected && (!q || q === "[SVM]")) {
+      if (selected && (!q || q === "#SVM#")) {
         const scripts = new Set<string>()
         for (const file of files) {
           const input = file as {uri?: string, mime?: string, data?: string}
@@ -159,13 +159,13 @@ export default Plugin.define({
           return
         }
         const [script] = scripts
-        if (script && (script.startsWith("[SVM]") || q)) {
-          q = script.startsWith("[SVM]") ? script : q + " " + script
+        if (script && (script.startsWith("#SVM#") || q)) {
+          q = script.startsWith("#SVM#") ? script : q + " " + script
         }
       }
-      const power = /^\[SVM\]\s*(完成后关机|取消关机|关机状态)$/.exec(text.replace(/^@SplitVideoMaker\s+/i, ""))
-      const command = /^\[SVM\]\s*(继续|续作|恢复|进度|状态|停止|取消)\s*(?:任务)?\s*([a-f0-9]{12})$/i.exec(q)
-      const create = /^\[SVM\]\s*([\s\S]+)$/.exec(q)
+      const power = /^#SVM#\s*(完成后关机|取消关机|关机状态)$/.exec(text.replace(/^@SplitVideoMaker\s+/i, ""))
+      const command = /^#SVM#\s*(继续|续作|恢复|进度|状态|停止|取消|合成)\s*(?:任务)?\s*([a-f0-9]{12})$/i.exec(q)
+      const create = /^#SVM#\s*([\s\S]+)$/.exec(q)
       if (command && files.length) return
       if (!command && !create) return
 
@@ -257,7 +257,7 @@ export default Plugin.define({
       }
       if (args[2] === "create" && image && !/(?:任务 [a-f0-9]{12} 已提交|^已提交 [a-f0-9]{12})/.test(result)) {
         retryFrames.set(event.sessionID,{frame:image,name:filename})
-        result += "\n首帧已暂存，可直接重发提示词，或附新图替换。发送 [SVM] 取消输入可清除暂存。"
+        result += "\n首帧已暂存，可直接重发提示词，或附新图替换。发送 #SVM# 取消输入可清除暂存。"
       }
       pendingResults.set(event.sessionID, result)
       event.prompt.skills = []
