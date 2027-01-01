@@ -205,3 +205,15 @@ assert.deepEqual(retried,["frame","frame"])
 await sendRetry("第一镜2秒：雪山")
 await sendRetry("第一镜2秒：重复")
 assert.deepEqual(retried,["frame","frame","new"])
+
+const sharedSid="ses_shared123"
+const sharedText="严格按照上传图片中女人的样貌和服饰生成视频中的女主，不允许改变样貌和服饰。"
+const sharedBefore=calls.length
+await hooks.prompt({sessionID:sharedSid,prompt:{text:"[SVM] "+sharedText,files:[]}})
+await check("","请发送分镜提示词",sharedSid)
+assert.equal(calls.length,sharedBefore)
+await hooks.prompt({sessionID:sharedSid,prompt:{text:"第一镜2秒：湖面\n第二镜3秒：远山",files:[]}})
+await check("","单独发送图片",sharedSid)
+await hooks.prompt({sessionID:sharedSid,prompt:{text:"",files:[first]}})
+assert.equal(calls.length,sharedBefore+1)
+assert.deepEqual(JSON.parse(calls.at(-1).args.at(-1)),{svm_shared:sharedText,svm_story:"第一镜2秒：湖面\n第二镜3秒：远山"})

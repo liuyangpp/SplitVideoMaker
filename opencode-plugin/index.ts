@@ -55,6 +55,7 @@ export default Plugin.define({
     const awaitingFrame = new Map<string,string>()
     const retryFrames = new Map<string,{frame: Buffer, name: string}>()
     const awaitingStory = new Set<string>()
+    const sharedRules = new Map<string,string>()
     await ctx.session.hook("prompt", async event => {
       pendingResults.delete(event.sessionID)
       const text = (event.prompt.text || "").trim()
@@ -88,6 +89,7 @@ export default Plugin.define({
       // A guided draft belongs to this session and never launches without both inputs.
       const guidedCancel = /^\[SVM\]\s*取消输入$/.test(q)
       if (guidedCancel) {
+        sharedRules.delete(event.sessionID)
         retryFrames.delete(event.sessionID)
         awaitingStory.delete(event.sessionID)
         awaitingFrame.delete(event.sessionID)
@@ -95,10 +97,14 @@ export default Plugin.define({
         event.prompt.skills = []
         return
       }
-      if (q === "[SVM]" && files.length === 0) {
+      const initial = /^\[SVM\]\s*([\s\S]*)$/.exec(q)
+      const control = /^(?:(?:继续|续作|恢复|进度|状态|停止|取消)\s*(?:任务)?\s*[a-f0-9]{12}|完成后关机|取消关机|关机状态)$/i.test(initial?.[1] ?? "")
+      const hasTime = /(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+)\s*(?:秒|分钟|[sS]\b)/.test(initial?.[1] ?? "")
+      if (initial && files.length === 0 && !control && !hasTime && !/^[\[{]/.test(initial[1].trim())) {
+        sharedRules.set(event.sessionID,initial[1].trim())
         awaitingFrame.delete(event.sessionID)
         awaitingStory.add(event.sessionID)
-        pendingResults.set(event.sessionID, "请发送分镜提示词，包括每镜时长和画面描述；随后发送一张首帧图片。也可以发送 [SVM] 取消输入。")
+        pendingResults.set(event.sessionID, "请发送分镜提示词，包括每镜时长和画面描述，并附一张首帧图片；也可随后单独发送图片。发送 [SVM] 取消输入可取消。")
         event.prompt.skills = []
         return
       }
@@ -109,9 +115,13 @@ export default Plugin.define({
           return
         }
         awaitingStory.delete(event.sessionID)
-        q = "[SVM] " + q
+        const shared=sharedRules.get(event.sessionID) || ""
+        q = "[SVM] " + (shared ? JSON.stringify({svm_shared:shared,svm_story:q}) : q)
+        sharedRules.delete(event.sessionID)
       } else if (awaitingStory.has(event.sessionID) && /^\[SVM\]/i.test(q)) {
         awaitingStory.delete(event.sessionID)
+        if (!control && sharedRules.get(event.sessionID)) q="[SVM] "+JSON.stringify({svm_shared:sharedRules.get(event.sessionID),svm_story:q.replace(/^\[SVM\]\s*/,"")})
+        sharedRules.delete(event.sessionID)
       }
       const retry = retryFrames.get(event.sessionID)
       const replaceOnly = retry && imageOnly

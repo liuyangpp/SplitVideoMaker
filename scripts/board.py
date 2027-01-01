@@ -4,6 +4,15 @@ from shot_timing import LABEL,RANGE,EACH,D,FPS,MAX_FRAMES,split,frames,mask,timi
 
 def parse(q):
     q=q.strip()
+    common=''
+    if q.startswith('{'):
+        try: wrapper=json.loads(q)
+        except json.JSONDecodeError: wrapper=None
+        if isinstance(wrapper,dict) and set(wrapper)=={'svm_shared','svm_story'}:
+            common=wrapper['svm_shared']
+            q=wrapper['svm_story']
+            if not isinstance(common,str) or not isinstance(q,str):raise ValueError('公共提示词格式无效')
+            q=q.strip()
     if not q:
         raise ValueError('请提供分镜提示词')
     if q.startswith(('[','{')):
@@ -47,6 +56,7 @@ def parse(q):
     for i,(t,s) in enumerate(entries,1):
         if t<2 or not isinstance(s,str) or not s.strip():
             raise ValueError(f'第{i}镜缺少有效时长或提示词')
+        if common:s=common+'\n'+s
         for n in split(t,math.ceil(t/MAX_FRAMES)):
             result.append(dict(scene=i,frames=n,prompt=s,focus=s))
     return result
