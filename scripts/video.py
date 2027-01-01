@@ -89,6 +89,7 @@ def launch(d,sid=None,wait=False):
         (d/'status.txt').write_text(text,encoding='utf8')
         raise RuntimeError(text) from exc
     return (f'任务 {d.name} 已提交，共 {len(load(d,"storyboard.json"))} 段。后台进程 {proc.pid}\n'
+            f'种子 {load(d,"profile.json")["seed"]}\n'
             f'任务目录 {d}\n\n{commands(d.name)}')
 
 def commands(job):
@@ -105,7 +106,7 @@ def commands(job):
         '新建任务：先发送 [SVM]，再按提示输入分镜和首帧；也可同一条消息发送 [SVM] 分镜并附图。',
     ])
 
-def dispatch(q,pic=None,sid=None,wait=False):
+def dispatch(q,pic=None,sid=None,wait=False,seed=None):
     root=session_root(sid) if sid else ROOT
     cmd=re.fullmatch(r'(进度|状态|停止|取消|合成|续作|继续|恢复|stop)\s*(?:任务)?\s*([0-9a-fA-F]{12})',q)
     if cmd:
@@ -131,6 +132,7 @@ def dispatch(q,pic=None,sid=None,wait=False):
                     if was_stopped:stopped.touch()
                     raise
         return launch(d,notify,True)
+    if seed is not None and (type(seed) is not int or not 0<=seed<=999999999999999):raise ValueError('种子必须是 0 到 999999999999999 的整数')
     if not pic or len(pic)>20*1024**2:raise ValueError('请附一张20MiB以内的首帧图片')
     parts=parse(q)
     spec=profile(settings)
@@ -141,7 +143,7 @@ def dispatch(q,pic=None,sid=None,wait=False):
         d.mkdir()
         if subprocess.run([py,'-B',str(R/'normalize_upload.py')],cwd=d,input=pic,timeout=30).returncode:
             raise ValueError('首帧解码失败，请使用静态 PNG、JPEG 或 WebP')
-        spec.update(seed=uuid.uuid4().int%10**9,reference=digest(d/'reference.png'))
+        spec.update(seed=seed if seed is not None else uuid.uuid4().int%10**9,reference=digest(d/'reference.png'))
         for name,data in [('request',q),('storyboard',parts)]:save(d,name+'.json',data)
         spec['storyboard']=digest(d/'storyboard.json')
         save(d,'profile.json',spec)
@@ -165,6 +167,7 @@ def main():
     src.add_argument('--session')
     src.add_argument('--stdin-image',action='store_true')
     c.add_argument('--notify-session')
+    c.add_argument('--seed',type=int)
     c.add_argument('--wait',action='store_true')
     for name in ('status','stop','merge'):sub.add_parser(name).add_argument('job')
     resume=sub.add_parser('resume')
@@ -219,7 +222,7 @@ def main():
     elif a.image:
         if not a.image.is_file() or a.image.stat().st_size>limit:raise ValueError('请检查图片路径或大小')
         pic=a.image.read_bytes()
-    print(dispatch(q,pic,sid,a.wait))
+    print(dispatch(q,pic,sid,a.wait,a.seed))
 if __name__=='__main__':
     try:main()
     except Exception as e:sys.exit('SVM 操作失败：'+explain(e))

@@ -56,6 +56,7 @@ export default Plugin.define({
     const retryFrames = new Map<string,{frame: Buffer, name: string}>()
     const awaitingStory = new Set<string>()
     const sharedRules = new Map<string,string>()
+    const seeds = new Map<string,string>()
     await ctx.session.hook("prompt", async event => {
       pendingResults.delete(event.sessionID)
       const text = (event.prompt.text || "").trim()
@@ -63,6 +64,16 @@ export default Plugin.define({
       const selected = /^@SplitVideoMaker(?:\s|$)/i.test(text) ||
         event.prompt.skills?.some(skill => skill.id === "SplitVideoMaker")
       let q = text.replace(/^@SplitVideoMaker(?:\s+|$)/i, "")
+      const seedMatch = /^\[SVM\]\s*\[([^\]]*)\]/i.exec(q)
+      if (seedMatch) {
+        if (!/^\d{1,15}$/.test(seedMatch[1])) {
+          pendingResults.set(event.sessionID,"种子必须是 0 到 999999999999999 的整数。")
+          event.prompt.skills = []
+          return
+        }
+        seeds.set(event.sessionID,seedMatch[1])
+        q = "[SVM] " + q.slice(seedMatch[0].length).trimStart()
+      }
       let imageOnly = /^(?:\[Image\s+\d+\]\s*)*$/i.test(q) && files.some(file => {
         const f = file as {uri?: string, mime?: string}
         return f.mime?.startsWith("image/") || /^data:(?:image\/[^;,]+|application\/octet-stream);base64,/i.test(f.uri ?? "")
@@ -89,6 +100,7 @@ export default Plugin.define({
       // A guided draft belongs to this session and never launches without both inputs.
       const guidedCancel = /^\[SVM\]\s*取消输入$/.test(q)
       if (guidedCancel) {
+        seeds.delete(event.sessionID)
         sharedRules.delete(event.sessionID)
         retryFrames.delete(event.sessionID)
         awaitingStory.delete(event.sessionID)
@@ -101,6 +113,7 @@ export default Plugin.define({
       const control = /^(?:(?:继续|续作|恢复|进度|状态|停止|取消)\s*(?:任务)?\s*[a-f0-9]{12}|完成后关机|取消关机|关机状态)$/i.test(initial?.[1] ?? "")
       const hasTime = /(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+)\s*(?:秒|分钟|[sS]\b)/.test(initial?.[1] ?? "")
       if (initial && files.length === 0 && !control && !hasTime && !/^[\[{]/.test(initial[1].trim())) {
+        if (!seedMatch) seeds.delete(event.sessionID)
         sharedRules.set(event.sessionID,initial[1].trim())
         awaitingFrame.delete(event.sessionID)
         awaitingStory.add(event.sessionID)
@@ -203,7 +216,9 @@ export default Plugin.define({
             throw new Error("请附一张可读取的首帧图片；可在本会话单独发送图片，收到后将使用刚才的分镜提交任务。")
           }
           if (!/^ses_[a-zA-Z0-9]+$/.test(event.sessionID)) throw new Error("缺少有效会话号")
-          args.push("create", "--stdin-image", "--notify-session", event.sessionID, "--", create[1].trim())
+          args.push("create", "--stdin-image", "--notify-session", event.sessionID)
+          if (seeds.has(event.sessionID)) args.push("--seed",seeds.get(event.sessionID)!)
+          args.push("--", create[1].trim())
         }
         // Consume before launching: an uncertain result must not trigger a duplicate.
         awaitingFrame.delete(event.sessionID)
@@ -222,6 +237,7 @@ export default Plugin.define({
         if (create && image) {
           const job = /任务 ([a-f0-9]{12}) 已提交/.exec(result)?.[1]
           if (job) {
+            seeds.delete(event.sessionID)
             retryFrames.delete(event.sessionID)
             event.prompt.files = files.filter(file => {
               const f = file as {uri?: string, mime?: string}

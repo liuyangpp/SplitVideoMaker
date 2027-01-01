@@ -7,6 +7,22 @@ from board import parse
 from graph import profile
 
 class Executor(unittest.TestCase):
+    def test_explicit_and_random_seed_are_saved(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            def normalize(args,cwd,**kwargs):
+                (cwd/'reference.png').write_bytes(b'frame')
+                return Mock(returncode=0)
+            with patch('video.session_root',return_value=root),patch('video.api',return_value={'queue_running':[],'queue_pending':[]}),patch('video.subprocess.run',side_effect=normalize),patch('video.launch',return_value='ok'),patch('video.rename'):
+                video.dispatch('第一镜2秒：湖面',b'frame',sid='ses_test',seed=591061427)
+                video.dispatch('第一镜2秒：湖面',b'frame',sid='ses_test')
+            import json
+            seeds=[json.loads(p.read_text(encoding='utf8'))['seed'] for p in root.glob('*/profile.json')]
+            self.assertIn(591061427,seeds)
+            self.assertEqual(len(seeds),2)
+            self.assertTrue(all(0<=x<=999999999999999 for x in seeds))
+            with self.assertRaises(ValueError):video.dispatch('第一镜2秒：湖面',b'frame',seed=-1)
+
     def test_no_image_no_service_use(self):
         with patch('video.urllib.request.build_opener') as probe,patch('video.api') as api:
             with self.assertRaises(ValueError):video.dispatch('第一镜2秒：湖水')
