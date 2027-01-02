@@ -56,7 +56,12 @@ def parse(q):
     for i,(t,s) in enumerate(entries,1):
         if t<2 or not isinstance(s,str) or not s.strip():
             raise ValueError(f'第{i}镜缺少有效时长或提示词')
-        if common:s=common+'\n'+s
+        if common:
+            label=re.match(r'^(\s*镜头描述\s*[：:])',s)
+            if label:
+                s=s[:label.end()]+common+'\n'+s[label.end():].lstrip(' \t')
+            else:
+                s=common+'\n'+s
         for n in split(t,math.ceil(t/MAX_FRAMES)):
             result.append(dict(scene=i,frames=n,prompt=s,focus=s))
     return result

@@ -5,6 +5,14 @@ from board import parse
 from graph import profile,build,DEFAULT
 
 class Board(unittest.TestCase):
+    def test_shared_rule_follows_camera_label(self):
+        wrapped=json.dumps({'svm_shared':'保持服饰。','svm_story':'分镜 1 (0–10 秒)\n镜头描述：海面\n声音描述：风声\n分镜 2 (10–20 秒)\n镜头描述: 远山'},ensure_ascii=False)
+        parts=parse(wrapped)
+        self.assertEqual(parts[0]['prompt'],'\n镜头描述：保持服饰。\n海面\n声音描述：风声')
+        self.assertEqual(parts[1]['prompt'],'\n镜头描述:保持服饰。\n远山')
+        plain=parse(json.dumps({'svm_shared':'规则','svm_story':'第一镜2秒：湖面'},ensure_ascii=False))
+        self.assertEqual(plain[0]['prompt'],'规则\n湖面')
+
     def test_exact(self):
         prompt='  雨，然后晴。旁白：“还有3秒。”\nPush in.  '
         parts=parse(json.dumps([dict(duration=61,prompt=prompt)]))
